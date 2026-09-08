@@ -1,0 +1,42 @@
+version: "3.9"
+
+# Convenience compose file for local development.
+# Starts Redis and MongoDB only. FastAPI and the Celery worker are run
+# directly on your host machine (not in containers) for easier debugging.
+#
+# Usage:
+#   docker-compose up -d
+#   # Then in separate terminals:
+#   cd backend && uvicorn app.main:app --reload
+#   cd backend && celery -A app.worker.celery_app worker --pool=solo --loglevel=info
+
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  mongodb:
+    image: mongo:7
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  redis_data:
+  mongo_data:
