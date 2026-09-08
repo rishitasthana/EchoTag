@@ -1,0 +1,41 @@
+# ── Environment ────────────────────────────────────────────────────────────────
+.env
+*.env
+
+# ── Python ─────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+venv/
+.venv/
+env/
+.env/
+
+# ── Audio uploads (grow unbounded — see README for cleanup strategy) ────────────
+backend/uploads/
+
+# ── ML model caches ────────────────────────────────────────────────────────────
+# faster-whisper and HuggingFace cache large model files.
+# These are downloaded on first run and should not be committed.
+.cache/
+models/
+
+# ── Node / Frontend ────────────────────────────────────────────────────────────
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# ── IDE / OS ───────────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
