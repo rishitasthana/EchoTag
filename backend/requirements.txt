@@ -1,0 +1,42 @@
+# ── Core framework ─────────────────────────────────────────────────────────────
+fastapi>=0.111.0
+uvicorn[standard]>=0.30.0
+python-multipart>=0.0.9        # Required for FastAPI file uploads
+
+# ── Async MongoDB ──────────────────────────────────────────────────────────────
+motor>=3.4.0
+pymongo>=4.7.0                 # motor dependency, explicit for version pinning
+
+# ── Configuration ─────────────────────────────────────────────────────────────
+pydantic>=2.7.0
+pydantic-settings>=2.3.0
+python-dotenv>=1.0.0
+
+# ── Task queue ─────────────────────────────────────────────────────────────────
+celery[redis]>=5.4.0
+
+# ── ASR / Transcription ────────────────────────────────────────────────────────
+faster-whisper>=1.0.0
+
+# ── NLP / Embeddings ───────────────────────────────────────────────────────────
+sentence-transformers>=3.0.0
+nltk>=3.8.1                    # sent_tokenize for sentence boundary splitting
+
+# ── Summarization ─────────────────────────────────────────────────────────────
+# torch and transformers: Install CPU-only torch to avoid the 2.5GB CUDA build.
+# Run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+# THEN: pip install -r requirements.txt
+# (torch is NOT listed here to avoid pip picking the wrong index automatically)
+transformers>=4.41.0
+
+# ── Audio processing ───────────────────────────────────────────────────────────
+librosa>=0.10.0
+pydub>=0.25.1
+soundfile>=0.12.1              # librosa backend for loading audio
+
+# ── Scientific computing ───────────────────────────────────────────────────────
+numpy>=1.26.0
+scipy>=1.13.0                  # Gaussian smoothing for similarity curve
+
+# ── HTTP / Testing ─────────────────────────────────────────────────────────────
+httpx>=0.27.0
