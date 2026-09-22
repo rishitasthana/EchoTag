@@ -1,0 +1,30 @@
+import axios from 'axios'
+
+const api = axios.create({
+  baseURL: '/api/v1',
+  timeout: 30000,
+})
+
+export const uploadAudio = async (file, onUploadProgress) => {
+  const formData = new FormData()
+  formData.append('file', file)
+  const res = await api.post('/upload', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    onUploadProgress,
+  })
+  return res.data
+}
+
+export const getStatus = async (jobId) => {
+  const res = await api.get(`/status/${jobId}`)
+  return res.data
+}
+
+export const getResults = async (jobId) => {
+  const res = await api.get(`/results/${jobId}`)
+  return res.data
+}
+
+export const getAudioUrl = (jobId) => `/api/v1/audio/${jobId}`
+
+export default api
