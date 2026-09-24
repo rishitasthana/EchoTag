@@ -1,0 +1,131 @@
+import React, { useEffect, useRef } from 'react'
+
+function formatTime(s) {
+  if (!isFinite(s)) return '0:00'
+  const m = Math.floor(s / 60)
+  const sec = Math.floor(s % 60)
+  return `${m}:${sec.toString().padStart(2, '0')}`
+}
+
+export default function ChapterSidebar({ chapters = [], currentTime, onChapterClick }) {
+  const activeIdx = chapters.findLastIndex?.(ch => ch.start <= currentTime) ?? -1
+  const listRef = useRef(null)
+  const itemRefs = useRef([])
+
+  // Auto-scroll active chapter into view
+  useEffect(() => {
+    if (activeIdx >= 0 && itemRefs.current[activeIdx]) {
+      itemRefs.current[activeIdx].scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
+  }, [activeIdx])
+
+  return (
+    <div style={{
+      display: 'flex', flexDirection: 'column', height: '100%',
+    }}>
+      <div style={{
+        padding: '12px 16px 8px',
+        borderBottom: '1px solid var(--border)',
+        flexShrink: 0,
+      }}>
+        <p style={{
+          fontFamily: 'var(--font-heading)', fontSize: '13px', fontWeight: 600,
+          color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em',
+        }}>
+          Chapters · {chapters.length}
+        </p>
+      </div>
+
+      <div ref={listRef} style={{
+        flex: 1, overflowY: 'auto', padding: '8px',
+        display: 'flex', flexDirection: 'column', gap: '4px',
+      }}>
+        {chapters.map((ch, idx) => {
+          const isActive = idx === activeIdx
+          const duration = ch.end - ch.start
+
+          return (
+            <button
+              key={idx}
+              id={`chapter-${idx}`}
+              ref={el => itemRefs.current[idx] = el}
+              onClick={() => onChapterClick?.(ch.start)}
+              className={isActive ? 'glow-border' : ''}
+              style={{
+                width: '100%', textAlign: 'left',
+                padding: '10px 12px',
+                borderRadius: 'var(--r-md)',
+                background: isActive
+                  ? 'rgba(124,58,237,0.15)'
+                  : 'transparent',
+                border: isActive
+                  ? '1px solid rgba(124,58,237,0.4)'
+                  : '1px solid transparent',
+                cursor: 'pointer',
+                transition: 'all 0.2s ease',
+                animation: `fadeIn 0.35s ease both`,
+                animationDelay: `${idx * 0.04}s`,
+              }}
+              onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = 'var(--bg-elevated)' }}
+              onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = 'transparent' }}
+            >
+              {/* Chapter number + time */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                <span style={{
+                  fontFamily: 'var(--font-mono)', fontSize: '11px',
+                  color: isActive ? 'var(--accent-light)' : 'var(--text-muted)',
+                  minWidth: 38, flexShrink: 0,
+                }}>
+                  {formatTime(ch.start)}
+                </span>
+                {isActive && (
+                  <span style={{
+                    width: 6, height: 6, borderRadius: '50%',
+                    background: 'var(--accent-light)',
+                    animation: 'pulse 1.5s ease-in-out infinite',
+                    flexShrink: 0,
+                  }} />
+                )}
+                <span style={{
+                  fontSize: '11px', color: 'var(--text-muted)',
+                  marginLeft: 'auto', flexShrink: 0,
+                }}>
+                  {formatTime(duration)}
+                </span>
+              </div>
+
+              {/* Title */}
+              <p style={{
+                fontSize: '13px', fontWeight: isActive ? 600 : 500,
+                color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
+                lineHeight: 1.4, marginBottom: '4px',
+                display: '-webkit-box', WebkitLineClamp: 2,
+                WebkitBoxOrient: 'vertical', overflow: 'hidden',
+              }}>
+                {ch.title || `Chapter ${idx + 1}`}
+              </p>
+
+              {/* Summary — only when active */}
+              {isActive && ch.summary && (
+                <p style={{
+                  fontSize: '12px', color: 'var(--text-muted)',
+                  lineHeight: 1.5, marginTop: '4px',
+                  display: '-webkit-box', WebkitLineClamp: 3,
+                  WebkitBoxOrient: 'vertical', overflow: 'hidden',
+                }}>
+                  {ch.summary}
+                </p>
+              )}
+            </button>
+          )
+        })}
+
+        {chapters.length === 0 && (
+          <p style={{ color: 'var(--text-muted)', fontSize: '13px', padding: '16px', textAlign: 'center' }}>
+            No chapters detected.
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
