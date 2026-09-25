@@ -1,0 +1,181 @@
+import React, { useState, useCallback } from 'react'
+import { useParams, useNavigate } from 'react-router-dom'
+import { useJobStatus } from '../hooks/useJobStatus'
+import AudioPlayer from '../components/AudioPlayer'
+import ChapterSidebar from '../components/ChapterSidebar'
+import TranscriptPanel from '../components/TranscriptPanel'
+
+export default function PlayerPage() {
+  const { jobId } = useParams()
+  const navigate = useNavigate()
+  const { results, isLoading, status } = useJobStatus(jobId)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [seekTo, setSeekTo] = useState(null)
+
+  const handleChapterClick = useCallback((startTime) => {
+    setSeekTo(startTime + 0.001) // tiny offset forces effect re-run
+  }, [])
+
+  const handleTranscriptSeek = useCallback((startTime) => {
+    setSeekTo(startTime + 0.001)
+  }, [])
+
+  if (isLoading || !results) {
+    return (
+      <div style={{
+        minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        flexDirection: 'column', gap: '20px',
+      }}>
+        <div className="spinner" style={{ width: 40, height: 40 }} />
+        <p style={{ color: 'var(--text-secondary)' }}>Loading results…</p>
+      </div>
+    )
+  }
+
+  const { transcript = [], chapters = [], filler_timestamps = [], dead_air_timestamps = [], filename } = results
+
+  return (
+    <div style={{
+      minHeight: '100vh',
+      display: 'flex',
+      flexDirection: 'column',
+      padding: '0',
+    }}>
+      {/* ── Top bar ── */}
+      <header style={{
+        padding: '14px 24px',
+        borderBottom: '1px solid var(--border)',
+        background: 'var(--bg-glass)',
+        backdropFilter: 'blur(12px)',
+        display: 'flex', alignItems: 'center', gap: '16px',
+        position: 'sticky', top: 0, zIndex: 10,
+      }}>
+        <button
+          onClick={() => navigate('/')}
+          className="btn-ghost"
+          style={{ padding: '6px 12px' }}
+        >
+          ← Upload another
+        </button>
+        <div style={{ flex: 1 }}>
+          <h1 style={{
+            fontFamily: 'var(--font-heading)', fontSize: '15px', fontWeight: 600,
+            whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+          }}>
+            <span className="gradient-text">EchoTag</span>
+            {filename && <span style={{ color: 'var(--text-secondary)', fontWeight: 400, marginLeft: 10 }}>— {filename}</span>}
+          </h1>
+        </div>
+        <div style={{ display: 'flex', gap: '10px', fontSize: '12px', color: 'var(--text-muted)' }}>
+          <span>{chapters.length} chapters</span>
+          <span>·</span>
+          <span>{filler_timestamps.length} fillers</span>
+          <span>·</span>
+          <span>{dead_air_timestamps.length} dead air</span>
+        </div>
+      </header>
+
+      {/* ── Main three-panel layout ── */}
+      <div style={{
+        flex: 1, display: 'grid',
+        gridTemplateColumns: '280px 1fr 340px',
+        gridTemplateRows: '1fr',
+        overflow: 'hidden',
+        height: 'calc(100vh - 57px)',
+      }}>
+
+        {/* ── Left: Chapter sidebar ── */}
+        <aside style={{
+          borderRight: '1px solid var(--border)',
+          background: 'var(--bg-surface)',
+          overflow: 'hidden', display: 'flex', flexDirection: 'column',
+        }}>
+          <ChapterSidebar
+            chapters={chapters}
+            currentTime={currentTime}
+            onChapterClick={handleChapterClick}
+          />
+        </aside>
+
+        {/* ── Center: Player ── */}
+        <main style={{
+          display: 'flex', flexDirection: 'column', gap: '0',
+          background: 'var(--bg-base)', overflow: 'hidden',
+        }}>
+          {/* Audio player pinned at top */}
+          <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
+            <AudioPlayer
+              jobId={jobId}
+              chapters={chapters}
+              fillerTimestamps={filler_timestamps}
+              deadAirTimestamps={dead_air_timestamps}
+              onTimeUpdate={setCurrentTime}
+              onSeek={handleChapterClick}
+              seekTo={seekTo}
+            />
+          </div>
+
+          {/* Active chapter info */}
+          {chapters.length > 0 && (() => {
+            const active = chapters.findLast?.(ch => ch.start <= currentTime)
+            return active ? (
+              <div className="anim-fade-in" style={{
+                padding: '20px 24px',
+                borderBottom: '1px solid var(--border)',
+                flexShrink: 0,
+              }}>
+                <p style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '6px' }}>
+                  Now playing
+                </p>
+                <h2 style={{
+                  fontFamily: 'var(--font-heading)', fontSize: '20px', fontWeight: 700,
+                  marginBottom: '6px',
+                }}>
+                  {active.title || 'Untitled Section'}
+                </h2>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '14px', lineHeight: 1.6 }}>
+                  {active.summary}
+                </p>
+              </div>
+            ) : null
+          })()}
+
+          {/* Empty state */}
+          {chapters.length === 0 && (
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+              <p>No chapter data available.</p>
+            </div>
+          )}
+
+          {/* Download highlight clip */}
+          {results.highlight_clip_path && (
+            <div style={{ padding: '12px 24px', flexShrink: 0 }}>
+              <a
+                href={`/api/v1/audio/${jobId}?highlight=1`}
+                download
+                className="btn-ghost"
+              >
+                ⬇ Download highlight reel
+              </a>
+            </div>
+          )}
+        </main>
+
+        {/* ── Right: Transcript panel ── */}
+        <aside style={{
+          borderLeft: '1px solid var(--border)',
+          background: 'var(--bg-surface)',
+          overflow: 'hidden', display: 'flex', flexDirection: 'column',
+        }}>
+          <TranscriptPanel
+            transcript={transcript}
+            currentTime={currentTime}
+            fillerTimestamps={filler_timestamps}
+            onSeek={handleTranscriptSeek}
+          />
+        </aside>
+
+      </div>
+    </div>
+  )
+}
