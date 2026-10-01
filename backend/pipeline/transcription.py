@@ -16,6 +16,19 @@ from typing import Any
 from app.core.config import settings
 from faster_whisper import WhisperModel
 
+# ── PyAV Compatibility Patch ──────────────────────────────────────────────────
+# PyAV 14+ removed metadata_errors parameter from av.open(), but faster-whisper
+# still passes metadata_errors="ignore". Patch av.open to strip it if present.
+try:
+    import av
+    _orig_av_open = av.open
+    def _patched_av_open(*args, **kwargs):
+        kwargs.pop("metadata_errors", None)
+        return _orig_av_open(*args, **kwargs)
+    av.open = _patched_av_open
+except Exception:  # noqa: BLE001
+    pass
+
 # ── Module-level singleton ────────────────────────────────────────────────────
 # Loaded on first call to transcribe(); None until then.
 _model: WhisperModel | None = None
