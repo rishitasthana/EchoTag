@@ -1,6 +1,6 @@
-import React, { useState, useCallback } from 'react'
+import React, { useState, useCallback, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { uploadAudio } from '../api/client'
+import { uploadAudio, getRecentJobs } from '../api/client'
 import { useJobStatus } from '../hooks/useJobStatus'
 import StatusPoller from '../components/StatusPoller'
 
@@ -12,8 +12,15 @@ export default function UploadPage() {
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState(null)
   const [filename, setFilename] = useState(null)
+  const [recentJobs, setRecentJobs] = useState([])
 
   const { status, error: jobError } = useJobStatus(jobId)
+
+  useEffect(() => {
+    getRecentJobs()
+      .then(data => setRecentJobs(data.jobs || []))
+      .catch(() => {})
+  }, [])
 
   // Navigate to player when done
   React.useEffect(() => {
@@ -218,13 +225,47 @@ export default function UploadPage() {
         )}
       </div>
 
+      {/* Recent Sessions List */}
+      {!jobId && recentJobs.length > 0 && (
+        <div className="anim-fade-up" style={{ marginTop: '40px', width: '100%', maxWidth: 700 }}>
+          <h3 style={{ fontSize: '14px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '12px', textAlign: 'center' }}>
+            🕒 Recent Sessions
+          </h3>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {recentJobs.slice(0, 5).map((j) => (
+              <div
+                key={j.job_id}
+                onClick={() => navigate(`/player/${j.job_id}`)}
+                style={{
+                  padding: '10px 16px', borderRadius: 'var(--r-md)',
+                  background: 'var(--bg-elevated)', border: '1px solid var(--border)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                  cursor: 'pointer', transition: 'all 0.2s ease',
+                }}
+                onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--border-bright)'}
+                onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border)'}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <span>🎧</span>
+                  <span style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-primary)' }}>{j.filename}</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <span className={`status-badge status-${j.status}`}>{j.status}</span>
+                  <span style={{ fontSize: '13px', color: 'var(--accent-light)' }}>Open →</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Feature pills */}
       {!jobId && (
         <div className="anim-fade-up" style={{
-          display: 'flex', gap: '12px', marginTop: '48px', flexWrap: 'wrap', justifyContent: 'center',
+          display: 'flex', gap: '12px', marginTop: '36px', flexWrap: 'wrap', justifyContent: 'center',
           animationDelay: '0.25s',
         }}>
-          {['Semantic chapters', 'Karaoke transcript', 'Filler word markers', 'Dead air detection'].map(f => (
+          {['Semantic chapters', 'Karaoke transcript', 'Speaker turns', 'Filler word markers', 'Dead air detection'].map(f => (
             <span key={f} style={{
               padding: '6px 14px', borderRadius: 'var(--r-full)',
               background: 'var(--bg-elevated)', border: '1px solid var(--border)',
