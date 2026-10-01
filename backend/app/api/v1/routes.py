@@ -17,9 +17,10 @@ from app.core.config import settings
 from app.core.storage import save_upload, get_audio_path
 from app.models.job import create_job, get_job
 from app.api.v1.schemas import JobResult, StatusResponse, UploadResponse
-from app.worker.tasks import process_audio_task
+from app.api.v1.exports import router as export_router
 
 router = APIRouter()
+router.include_router(export_router)
 
 _ALLOWED_MIME_PREFIXES = ("audio/", "video/")  # video/* covers .m4a on many systems
 
