@@ -25,7 +25,7 @@ backend/uploads/
 # faster-whisper and HuggingFace cache large model files.
 # These are downloaded on first run and should not be committed.
 .cache/
-models/
+/models/
 
 # ── Node / Frontend ────────────────────────────────────────────────────────────
 node_modules/
