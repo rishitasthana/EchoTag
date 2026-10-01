@@ -8,7 +8,6 @@ regardless of what format the user uploaded (mp3, m4a, ogg, flac, webm, …).
 Also checks audio duration against the configured hard cap.
 """
 import subprocess
-import tempfile
 from pathlib import Path
 
 from app.core.config import settings

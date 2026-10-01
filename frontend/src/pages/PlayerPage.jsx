@@ -9,7 +9,7 @@ import TranscriptPanel from '../components/TranscriptPanel'
 export default function PlayerPage() {
   const { jobId } = useParams()
   const navigate = useNavigate()
-  const { results, isLoading, status } = useJobStatus(jobId)
+  const { results, isLoading } = useJobStatus(jobId)
   const [currentTime, setCurrentTime] = useState(0)
   const [seekTo, setSeekTo] = useState(null)
   const [localChapters, setLocalChapters] = useState(null)

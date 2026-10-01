@@ -6,10 +6,8 @@ to tag each sentence with a estimated speaker label ("Speaker 1", "Speaker 2", e
 """
 from __future__ import annotations
 
-from typing import Dict, List
 
-
-def tag_speakers(sentences: List[Dict], silence_threshold_s: float = 1.2) -> List[Dict]:
+def tag_speakers(sentences: list[dict], silence_threshold_s: float = 1.2) -> list[dict]:
     """
     Assign speaker turn labels ("Speaker 1", "Speaker 2") to sentence objects.
 

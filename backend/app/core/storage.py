@@ -5,7 +5,6 @@ This module defines a clean interface that currently uses the local filesystem.
 To swap to S3 (or any other provider) later, replace only the implementations
 of `save_upload`, `get_audio_path`, and `delete_audio` — all callers stay the same.
 """
-import uuid
 from pathlib import Path
 
 from fastapi import UploadFile

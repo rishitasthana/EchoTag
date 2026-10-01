@@ -17,9 +17,6 @@ This is what gets stored in MongoDB and fed to the segmentation stage.
 """
 from __future__ import annotations
 
-import re
-from typing import Dict, List
-
 import nltk
 
 # Download the punkt tokenizer data on first import (cached after that).
@@ -33,8 +30,8 @@ MIN_WORDS = 4
 
 
 def _interpolate_timestamps(
-    seg_start: float, seg_end: float, full_text: str, sentences: List[str]
-) -> List[Dict]:
+    seg_start: float, seg_end: float, full_text: str, sentences: list[str]
+) -> list[dict]:
     """
     Assign timestamps to sentences by proportional character-offset interpolation.
 
@@ -73,7 +70,7 @@ def _interpolate_timestamps(
     return results
 
 
-def _merge_short(sentences: List[Dict]) -> List[Dict]:
+def _merge_short(sentences: list[dict]) -> list[dict]:
     """Merge fragments shorter than MIN_WORDS words into the preceding sentence."""
     merged = []
     for sent in sentences:
@@ -88,7 +85,7 @@ def _merge_short(sentences: List[Dict]) -> List[Dict]:
     return merged
 
 
-def split_into_sentences(segments: List[Dict]) -> List[Dict]:
+def split_into_sentences(segments: list[dict]) -> list[dict]:
     """
     Convert Whisper VAD segments into sentence-level entries with interpolated
     timestamps.
@@ -100,7 +97,7 @@ def split_into_sentences(segments: List[Dict]) -> List[Dict]:
         List of {start, end, text} at sentence granularity.
         This list is persisted to MongoDB as the job's transcript.
     """
-    all_sentences: List[Dict] = []
+    all_sentences: list[dict] = []
 
     for seg in segments:
         text = seg["text"].strip()

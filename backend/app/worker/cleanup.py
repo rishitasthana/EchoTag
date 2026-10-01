@@ -16,11 +16,10 @@ from __future__ import annotations
 import asyncio
 import shutil
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
-from app.worker.celery_app import celery_app
 from app.core.config import settings
 from app.core.database import get_database
+from app.worker.celery_app import celery_app
 
 
 def _run_async(coro):

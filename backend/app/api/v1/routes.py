@@ -8,16 +8,16 @@ Endpoints:
   GET  /api/v1/audio/{id}    — Stream the original audio file to the player
 """
 import mimetypes
-from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, UploadFile, File, status
+from fastapi import APIRouter, File, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
 
-from app.core.config import settings
-from app.core.storage import save_upload, get_audio_path
-from app.models.job import create_job, get_job
-from app.api.v1.schemas import JobResult, StatusResponse, UploadResponse
 from app.api.v1.exports import router as export_router
+from app.api.v1.schemas import JobResult, StatusResponse, UploadResponse
+from app.core.config import settings
+from app.core.storage import get_audio_path, save_upload
+from app.models.job import get_job
+from app.worker.tasks import process_audio_task
 
 router = APIRouter()
 router.include_router(export_router)
@@ -26,7 +26,7 @@ _ALLOWED_MIME_PREFIXES = ("audio/", "video/")  # video/* covers .m4a on many sys
 
 
 @router.post("/upload", response_model=UploadResponse, status_code=status.HTTP_202_ACCEPTED)
-async def upload_audio(file: UploadFile = File(...)) -> UploadResponse:
+async def upload_audio(file: UploadFile = File(...)) -> UploadResponse:  # noqa: B008
     """
     Accept an audio file upload, validate size, create a job doc, and dispatch
     the processing Celery task.
@@ -67,9 +67,9 @@ async def upload_audio(file: UploadFile = File(...)) -> UploadResponse:
 
     # ── 5. Insert job document ─────────────────────────────────────────────────
     # Re-use the job_id we already generated (bypass create_job's uuid generation)
-    from app.core.database import get_database
-    import uuid as _uuid
     from datetime import datetime, timezone
+
+    from app.core.database import get_database
     db = get_database()
     await db["jobs"].insert_one({
         "job_id": job_id,

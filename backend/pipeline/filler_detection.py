@@ -16,7 +16,6 @@ No ML model is used here — simple regex matching is sufficient and faster.
 from __future__ import annotations
 
 import re
-from typing import Dict, List
 
 # Filler word patterns (case-insensitive)
 # The pattern intentionally uses word boundaries to avoid matching:
@@ -28,7 +27,7 @@ _FILLER_PATTERN = re.compile(
 )
 
 
-def detect_fillers(words: List[Dict]) -> List[float]:
+def detect_fillers(words: list[dict]) -> list[float]:
     """
     Identify filler words in the word-level transcript and return their
     start timestamps.
@@ -41,7 +40,7 @@ def detect_fillers(words: List[Dict]) -> List[float]:
     Returns:
         List of start timestamps (float, seconds) for each filler word found.
     """
-    filler_timestamps: List[float] = []
+    filler_timestamps: list[float] = []
 
     for w in words:
         word_clean = w["word"].strip().strip(".,!?;:-")

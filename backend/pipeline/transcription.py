@@ -11,11 +11,10 @@ worker process and reused across tasks, avoiding the expensive model reload cost
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Tuple
-
-from faster_whisper import WhisperModel
+from typing import Any
 
 from app.core.config import settings
+from faster_whisper import WhisperModel
 
 # ── Module-level singleton ────────────────────────────────────────────────────
 # Loaded on first call to transcribe(); None until then.
@@ -36,7 +35,7 @@ def _get_model() -> WhisperModel:
     return _model
 
 
-def transcribe(audio_path: str | Any) -> Tuple[List[Dict], List[Dict]]:
+def transcribe(audio_path: str | Any) -> tuple[list[dict], list[dict]]:
     """
     Transcribe audio and return (segments, words).
 
@@ -54,16 +53,16 @@ def transcribe(audio_path: str | Any) -> Tuple[List[Dict], List[Dict]]:
     """
     model = _get_model()
 
-    raw_segments, info = model.transcribe(
+    raw_segments, _info = model.transcribe(
         str(audio_path),
         word_timestamps=True,    # required for filler detection
         vad_filter=True,         # skip non-speech regions
-        vad_parameters=dict(min_silence_duration_ms=500),
+        vad_parameters={"min_silence_duration_ms": 500},
         language=None,           # auto-detect language
     )
 
-    segments: List[Dict] = []
-    words: List[Dict] = []
+    segments: list[dict] = []
+    words: list[dict] = []
 
     for seg in raw_segments:
         text = seg.text.strip()

@@ -9,15 +9,12 @@ Threshold and minimum duration are configurable via config.py — no magic numbe
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, List
 
 import librosa
-import numpy as np
-
 from app.core.config import settings
 
 
-def detect_dead_air(audio_path: str | Path) -> List[Dict]:
+def detect_dead_air(audio_path: str | Path) -> list[dict]:
     """
     Identify silence stretches longer than settings.MIN_SILENCE_DURATION_S.
 
@@ -45,7 +42,7 @@ def detect_dead_air(audio_path: str | Path) -> List[Dict]:
         return [{"start": 0.0, "end": round(duration, 3)}]
 
     # Invert non-silent intervals to find silence stretches
-    silence_intervals: List[Dict] = []
+    silence_intervals: list[dict] = []
     total_samples = len(y)
 
     # Gap before first non-silent region

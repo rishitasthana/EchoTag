@@ -19,13 +19,10 @@ All parameters are read from config.py — no magic numbers in this file.
 """
 from __future__ import annotations
 
-from typing import Dict, List
-
 import numpy as np
+from app.core.config import settings
 from scipy.ndimage import gaussian_filter1d
 from sentence_transformers import SentenceTransformer, util
-
-from app.core.config import settings
 
 # ── Module-level singleton ────────────────────────────────────────────────────
 _embed_model: SentenceTransformer | None = None
@@ -61,7 +58,7 @@ def _sliding_window_similarities(embeddings: np.ndarray, window: int) -> np.ndar
     return np.array(sims)
 
 
-def _find_boundaries(sims: np.ndarray, percentile: int) -> List[int]:
+def _find_boundaries(sims: np.ndarray, percentile: int) -> list[int]:
     """
     Identify boundary positions (indices into the similarity array) where the
     smoothed similarity drops below the Nth percentile of the full distribution.
@@ -76,22 +73,19 @@ def _find_boundaries(sims: np.ndarray, percentile: int) -> List[int]:
 
     boundaries = []
     for i in range(1, len(smoothed) - 1):  # skip first and last
-        if smoothed[i] < threshold:
-            # Local minimum check: lower than both neighbours
-            if smoothed[i] <= smoothed[i - 1] and smoothed[i] <= smoothed[i + 1]:
-                boundaries.append(i)
+        if smoothed[i] < threshold and smoothed[i] <= smoothed[i - 1] and smoothed[i] <= smoothed[i + 1]:
+            boundaries.append(i)
     return boundaries
 
 
 def _sentences_to_chapters(
-    sentences: List[Dict], boundaries: List[int]
-) -> List[Dict]:
+    sentences: list[dict], boundaries: list[int]
+) -> list[dict]:
     """
     Group sentences into chapters based on boundary indices.
     Returns chapters with start/end timestamps and sentence_indices.
     """
     chapters = []
-    current_start_idx = 0
     split_points = sorted(set(boundaries)) + [len(sentences) - 1]
 
     chapter_breaks = []
@@ -124,8 +118,8 @@ def _sentences_to_chapters(
 
 
 def _merge_short_chapters(
-    chapters: List[Dict], sentences: List[Dict], min_duration: int
-) -> List[Dict]:
+    chapters: list[dict], sentences: list[dict], min_duration: int
+) -> list[dict]:
     """
     Merge chapters shorter than min_duration seconds into their nearest neighbour.
     Merges forward (into the next chapter) by default; merges backward for the
@@ -165,7 +159,7 @@ def _merge_short_chapters(
     return chapters
 
 
-def segment(sentences: List[Dict]) -> List[Dict]:
+def segment(sentences: list[dict]) -> list[dict]:
     """
     Segment a sentence-level transcript into semantic chapters.
 

@@ -4,9 +4,7 @@ EchoTag — Pipeline unit tests.
 Tests each pipeline stage independently with minimal fixtures.
 Run with: pytest backend/tests/ -v
 """
-import pytest
-from unittest.mock import patch, MagicMock
-
+from unittest.mock import patch
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Sentence Splitter Tests
@@ -146,7 +144,7 @@ class TestSummarization:
     def test_empty_text_returns_untitled(self):
         from pipeline.summarization import summarize
         # Mock the model to avoid loading it
-        with patch("pipeline.summarization._get_summarizer") as mock_summ:
+        with patch("pipeline.summarization._get_summarizer"):
             result = summarize("")
             assert result["title"] == "Untitled Section"
             assert result["summary"] == ""

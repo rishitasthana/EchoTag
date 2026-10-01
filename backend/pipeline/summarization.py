@@ -24,7 +24,6 @@ MVP KNOWN WEAKNESS (documented by design):
 from __future__ import annotations
 
 import re
-from typing import Dict
 
 from transformers import pipeline as hf_pipeline
 
@@ -110,7 +109,7 @@ def _generate_title(summary: str) -> str:
             # Capitalize first letter of each major word (title case)
             headline = headline[0].upper() + headline[1:]
             return headline
-    except Exception:
+    except Exception:  # noqa: BLE001, S110
         pass  # Fall through to extraction
 
     # ── Strategy 2: Smart extraction (improved from original) ─────────────
@@ -144,7 +143,7 @@ def _generate_title(summary: str) -> str:
 
 # ── Public contract ───────────────────────────────────────────────────────────
 
-def summarize(text: str) -> Dict[str, str]:
+def summarize(text: str) -> dict[str, str]:
     """
     Generate a title and one-sentence summary for a chapter.
 

@@ -2,7 +2,6 @@
 EchoTag — Pydantic schemas for API request/response.
 """
 from datetime import datetime
-from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel
 
@@ -15,14 +14,14 @@ class UploadResponse(BaseModel):
 class StatusResponse(BaseModel):
     job_id: str
     status: str
-    error: Optional[str] = None
+    error: str | None = None
 
 
 class TranscriptSegment(BaseModel):
     start: float
     end: float
     text: str
-    speaker: Optional[str] = None
+    speaker: str | None = None
 
 
 class Chapter(BaseModel):
@@ -30,7 +29,7 @@ class Chapter(BaseModel):
     end: float
     title: str
     summary: str
-    sentence_indices: List[int]
+    sentence_indices: list[int]
 
 
 class DeadAirSpan(BaseModel):
@@ -43,14 +42,14 @@ class JobResult(BaseModel):
     filename: str
     upload_time: datetime
     status: str
-    error: Optional[str] = None
-    transcript: List[TranscriptSegment] = []
-    chapters: List[Chapter] = []
-    filler_timestamps: List[float] = []
-    highlight_clip_path: Optional[str] = None
+    error: str | None = None
+    transcript: list[TranscriptSegment] = []
+    chapters: list[Chapter] = []
+    filler_timestamps: list[float] = []
+    highlight_clip_path: str | None = None
 
 
 class UpdateChaptersRequest(BaseModel):
-    chapters: List[Chapter]
+    chapters: list[Chapter]
 
 

@@ -124,9 +124,6 @@ export default function TranscriptPanel({ transcript = [], currentTime, fillerTi
       }}>
         {transcript.map((seg, idx) => {
           const isActive = idx === activeIdx
-          FILLER_REGEX.lastIndex = 0
-          const hasFiller = FILLER_REGEX.test(seg.text)
-          FILLER_REGEX.lastIndex = 0
 
           return (
             <div

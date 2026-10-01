@@ -12,14 +12,12 @@ to MongoDB so the frontend can offer a download link.
 from __future__ import annotations
 
 import subprocess
-from pathlib import Path
-from typing import Dict, List, Optional
 
 from app.core.config import settings
 from app.core.storage import get_normalized_path
 
 
-def _content_density(chapter: Dict, transcript: List[Dict]) -> float:
+def _content_density(chapter: dict, transcript: list[dict]) -> float:
     """
     Compute words-per-second for a chapter using the transcript sentences
     it spans.
@@ -39,10 +37,10 @@ def _content_density(chapter: Dict, transcript: List[Dict]) -> float:
 
 def generate_highlight_clip(
     job_id: str,
-    chapters: List[Dict],
-    transcript: List[Dict],
+    chapters: list[dict],
+    transcript: list[dict],
     max_duration: float | None = None,
-) -> Optional[str]:
+) -> str | None:
     """
     Extract the most content-dense chapter as an MP3 highlight clip.
 

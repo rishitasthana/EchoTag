@@ -4,7 +4,6 @@ All tunable constants live here, driven by environment variables / .env file.
 No magic numbers anywhere else in the codebase.
 """
 from pathlib import Path
-from typing import List
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -66,7 +65,7 @@ class Settings(BaseSettings):
     RATE_LIMIT: str = "10/minute"  # slowapi format
 
     # ── CORS ──────────────────────────────────────────────────────────────────
-    CORS_ORIGINS: List[str] = ["http://localhost:5173"]
+    CORS_ORIGINS: list[str] = ["http://localhost:5173"]
 
     @field_validator("UPLOAD_DIR", mode="before")
     @classmethod

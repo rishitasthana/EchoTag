@@ -11,11 +11,8 @@ All routes are mounted at /api/v1/export/...
 """
 from __future__ import annotations
 
-import json
-from typing import Dict, List
-
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import PlainTextResponse, JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 
 from app.models.job import get_job
 
@@ -42,7 +39,7 @@ def _format_vtt_time(seconds: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d}.{ms:03d}"
 
 
-def _to_srt(transcript: List[Dict]) -> str:
+def _to_srt(transcript: list[dict]) -> str:
     """Convert transcript segments to SRT format."""
     lines = []
     for i, seg in enumerate(transcript, 1):
@@ -53,7 +50,7 @@ def _to_srt(transcript: List[Dict]) -> str:
     return "\n".join(lines)
 
 
-def _to_vtt(transcript: List[Dict]) -> str:
+def _to_vtt(transcript: list[dict]) -> str:
     """Convert transcript segments to WebVTT format."""
     lines = ["WEBVTT", ""]
     for i, seg in enumerate(transcript, 1):
@@ -64,7 +61,7 @@ def _to_vtt(transcript: List[Dict]) -> str:
     return "\n".join(lines)
 
 
-def _to_txt(transcript: List[Dict], chapters: List[Dict] = None) -> str:
+def _to_txt(transcript: list[dict], chapters: list[dict] | None = None) -> str:
     """Convert transcript to timestamped plain text with chapter headings."""
     lines = []
 

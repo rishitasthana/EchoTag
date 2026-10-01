@@ -51,10 +51,10 @@ def process_audio_task(self, job_id: str) -> dict:
     """
     from app.models.job import (
         get_job,
+        update_highlight_path,
+        update_job_results,
         update_job_status,
         update_job_transcript,
-        update_job_results,
-        update_highlight_path,
     )
 
     try:
@@ -67,7 +67,7 @@ def process_audio_task(self, job_id: str) -> dict:
 
         # ── Stage 0.5: Audio Normalisation ────────────────────────────────────
         _run_async(update_job_status(job_id, "transcribing"))  # first visible status
-        from pipeline.audio_normalizer import normalize, AudioTooLongError
+        from pipeline.audio_normalizer import AudioTooLongError, normalize
         try:
             normalized_path = normalize(original_path, job_id)
         except AudioTooLongError as e:
