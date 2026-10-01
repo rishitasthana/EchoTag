@@ -79,9 +79,11 @@ def process_audio_task(self, job_id: str) -> dict:
         # transcribe() returns BOTH segments (to persist) AND words (in-memory only)
         segments, words = transcribe(normalized_path)
 
-        # ── Stage 1b: Sentence Splitting ───────────────────────────────────────
+        # ── Stage 1b: Sentence Splitting & Speaker Diarization ─────────────────
         from pipeline.sentence_splitter import split_into_sentences
+        from pipeline.speaker_tagger import tag_speakers
         sentences = split_into_sentences(segments)
+        sentences = tag_speakers(sentences)
 
         # Persist sentence-level transcript to MongoDB
         _run_async(update_job_transcript(job_id, sentences))

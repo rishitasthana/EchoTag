@@ -22,6 +22,7 @@ class TranscriptSegment(BaseModel):
     start: float
     end: float
     text: str
+    speaker: Optional[str] = None
 
 
 class Chapter(BaseModel):
@@ -46,5 +47,10 @@ class JobResult(BaseModel):
     transcript: List[TranscriptSegment] = []
     chapters: List[Chapter] = []
     filler_timestamps: List[float] = []
-    dead_air_timestamps: List[DeadAirSpan] = []
     highlight_clip_path: Optional[str] = None
+
+
+class UpdateChaptersRequest(BaseModel):
+    chapters: List[Chapter]
+
+
