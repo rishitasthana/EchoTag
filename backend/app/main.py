@@ -17,11 +17,11 @@ async def lifespan(app: FastAPI):
     # Trigger a lightweight ping to confirm MongoDB is reachable.
     db = get_database()
     await db.command("ping")
-    print("✅ MongoDB connection verified.")
+    print("[main] MongoDB connection verified.")
     yield
     # ── Shutdown ──────────────────────────────────────────────────────────────
     await close_database()
-    print("🔌 MongoDB connection closed.")
+    print("[main] MongoDB connection closed.")
 
 
 app = FastAPI(
