@@ -85,8 +85,13 @@ async def upload_audio(file: UploadFile = File(...)) -> UploadResponse:  # noqa:
         "highlight_clip_path": None,
     })
 
-    # ── 6. Dispatch Celery task ────────────────────────────────────────────────
-    process_audio_task.delay(job_id)
+    # ── 6. Dispatch processing task ───────────────────────────────────────────
+    try:
+        process_audio_task.delay(job_id)
+    except Exception as exc:
+        print(f"[routes] Celery dispatch unavailable ({exc}), running task in background thread.")
+        import threading
+        threading.Thread(target=process_audio_task, args=(job_id,), daemon=True).start()
 
     return UploadResponse(job_id=job_id)
 
