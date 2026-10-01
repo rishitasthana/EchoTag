@@ -10,19 +10,44 @@ const FILLER_REGEX = /\b(um+|uh+|uh-huh|hmm+|hm+|like|you\s+know|basically|liter
  * - Click on sentence to seek
  */
 export default function TranscriptPanel({ transcript = [], currentTime, fillerTimestamps = [], onSeek }) {
+  const [searchQuery, setSearchQuery] = useState('')
   const activeIdx = transcript.findLastIndex?.(seg => seg.start <= currentTime) ?? -1
   const panelRef = useRef(null)
   const itemRefs = useRef([])
 
-  // Auto-scroll
+  // Auto-scroll to active sentence when not actively searching
   useEffect(() => {
-    if (activeIdx >= 0 && itemRefs.current[activeIdx]) {
+    if (!searchQuery && activeIdx >= 0 && itemRefs.current[activeIdx]) {
       itemRefs.current[activeIdx].scrollIntoView({ behavior: 'smooth', block: 'nearest' })
     }
-  }, [activeIdx])
+  }, [activeIdx, searchQuery])
 
-  // Build a Set of filler timestamps (floored to 1 decimal) for fast lookup
-  const fillerSet = useMemo(() => new Set(fillerTimestamps.map(t => Math.round(t * 10))), [fillerTimestamps])
+  // Filter matching sentence indices
+  const matchingIndices = useMemo(() => {
+    if (!searchQuery.trim()) return []
+    const q = searchQuery.toLowerCase()
+    return transcript
+      .map((seg, idx) => (seg.text.toLowerCase().includes(q) ? idx : -1))
+      .filter(idx => idx !== -1)
+  }, [transcript, searchQuery])
+
+  function highlightQueryAndFillers(text) {
+    if (!searchQuery.trim()) {
+      return highlightFillers(text)
+    }
+    const q = searchQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const regex = new RegExp(`(${q})`, 'gi')
+    const parts = text.split(regex)
+    return parts.map((part, i) =>
+      regex.test(part)
+        ? <mark key={i} style={{
+            background: 'rgba(245, 158, 11, 0.35)',
+            color: '#fbbf24',
+            borderRadius: '3px', padding: '0 3px', fontWeight: 600,
+          }}>{part}</mark>
+        : highlightFillers(part)
+    )
+  }
 
   function highlightFillers(text) {
     const parts = text.split(FILLER_REGEX)
@@ -37,22 +62,59 @@ export default function TranscriptPanel({ transcript = [], currentTime, fillerTi
     )
   }
 
-  // Reset regex lastIndex between renders (global regex is stateful)
-  FILLER_REGEX.lastIndex = 0
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      {/* Header & Search Bar */}
       <div style={{
         padding: '12px 16px 8px',
         borderBottom: '1px solid var(--border)',
         flexShrink: 0,
+        display: 'flex', flexDirection: 'column', gap: '8px',
       }}>
-        <p style={{
-          fontFamily: 'var(--font-heading)', fontSize: '13px', fontWeight: 600,
-          color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em',
-        }}>
-          Transcript · {transcript.length} sentences
-        </p>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <p style={{
+            fontFamily: 'var(--font-heading)', fontSize: '13px', fontWeight: 600,
+            color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em',
+          }}>
+            Transcript · {transcript.length} sentences
+          </p>
+          {searchQuery.trim() && (
+            <span style={{ fontSize: '11px', color: 'var(--accent-light)', fontWeight: 600 }}>
+              {matchingIndices.length} {matchingIndices.length === 1 ? 'match' : 'matches'}
+            </span>
+          )}
+        </div>
+
+        {/* Search input */}
+        <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+          <input
+            type="text"
+            placeholder="🔍 Search transcript..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            style={{
+              width: '100%',
+              padding: '6px 28px 6px 10px',
+              fontSize: '12px',
+              background: 'var(--bg-elevated)',
+              color: 'var(--text-primary)',
+              border: '1px solid var(--border)',
+              borderRadius: 'var(--r-md)',
+              outline: 'none',
+            }}
+          />
+          {searchQuery && (
+            <button
+              onClick={() => setSearchQuery('')}
+              style={{
+                position: 'absolute', right: 8, color: 'var(--text-muted)',
+                fontSize: '12px', cursor: 'pointer',
+              }}
+            >
+              ✕
+            </button>
+          )}
+        </div>
       </div>
 
       <div ref={panelRef} style={{
@@ -98,15 +160,32 @@ export default function TranscriptPanel({ transcript = [], currentTime, fillerTi
                 {formatTime(seg.start)}
               </span>
 
-              {/* Text with filler highlighting */}
-              <p style={{
-                fontSize: '14px', lineHeight: 1.6,
-                color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
-                fontWeight: isActive ? 500 : 400,
-                transition: 'color 0.2s ease',
-              }}>
-                {highlightFillers(seg.text)}
-              </p>
+              {/* Text with speaker badge & filler/query highlighting */}
+              <div style={{ flex: 1 }}>
+                {seg.speaker && (
+                  <span style={{
+                    fontSize: '10px',
+                    padding: '1px 6px',
+                    borderRadius: '4px',
+                    background: seg.speaker.includes('2') ? 'rgba(59, 130, 246, 0.2)' : 'rgba(124, 58, 237, 0.2)',
+                    color: seg.speaker.includes('2') ? '#60a5fa' : 'var(--accent-light)',
+                    fontFamily: 'var(--font-mono)',
+                    marginRight: '6px',
+                    fontWeight: 600,
+                    display: 'inline-block',
+                  }}>
+                    {seg.speaker}
+                  </span>
+                )}
+                <span style={{
+                  fontSize: '14px', lineHeight: 1.6,
+                  color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
+                  fontWeight: isActive ? 500 : 400,
+                  transition: 'color 0.2s ease',
+                }}>
+                  {highlightQueryAndFillers(seg.text)}
+                </span>
+              </div>
             </div>
           )
         })}
