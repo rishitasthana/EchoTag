@@ -76,33 +76,70 @@ def _generate_summary(text: str) -> str:
 
 def _generate_title(summary: str) -> str:
     """
-    Derive a short title from the summary.
+    Derive a short, readable title from the summary.
 
-    MVP IMPLEMENTATION (extractive — known weakness):
-    Extracts the first complete sentence from the summary and truncates to
-    ~8 words. This is fast and requires no additional model, but the results
-    can be awkward for summaries that start with transition phrases.
+    Uses the existing distilbart model with a very short max_length to force
+    a concise headline-style output. Falls back to intelligent extraction if
+    the model produces something unusable.
 
-    REPLACEMENT POINT: Replace the body of this function with a call to a
-    headline model or LLM. The signature and caller are unchanged.
+    This replaced the original extractive truncation (first ~8 words) which
+    often produced awkward mid-thought titles.
     """
-    # Take the first sentence of the summary
+    if not summary.strip():
+        return "Untitled Section"
+
+    # ── Strategy 1: Re-summarize with tight length to force a headline ────
+    try:
+        summarizer = _get_summarizer()
+        result = summarizer(
+            summary,
+            max_length=20,
+            min_length=4,
+            do_sample=False,
+            truncation=True,
+        )
+        headline = result[0]["summary_text"].strip()
+
+        # Clean up: remove trailing partial phrases
+        headline = re.sub(r'\s+(and|or|but|the|a|an|in|of|to|is|are|was)\s*$',
+                          '', headline, flags=re.IGNORECASE)
+        headline = headline.rstrip(".,;:- ")
+
+        # Validate: must have at least 2 real words
+        if len(headline.split()) >= 2:
+            # Capitalize first letter of each major word (title case)
+            headline = headline[0].upper() + headline[1:]
+            return headline
+    except Exception:
+        pass  # Fall through to extraction
+
+    # ── Strategy 2: Smart extraction (improved from original) ─────────────
+    # Extract key noun phrases rather than just truncating
     sentences = re.split(r'(?<=[.!?])\s+', summary.strip())
-    first_sentence = sentences[0] if sentences else summary
+    first = sentences[0] if sentences else summary
 
-    words = first_sentence.split()
+    # Remove leading transition/filler phrases
+    first = re.sub(
+        r'^(the (speaker|author|professor|host|guest|presenter)\s+'
+        r'(begins?|starts?|explains?|discusses?|talks?\s+about|describes?)\s+'
+        r'(by\s+)?(how\s+|that\s+|the\s+)?)',
+        '', first, flags=re.IGNORECASE
+    ).strip()
+
+    # Capitalize and truncate
+    if first:
+        first = first[0].upper() + first[1:]
+
+    words = first.split()
     if len(words) <= 8:
-        title = first_sentence
-    else:
-        # Truncate cleanly at 8 words, avoid ending mid-conjunction
-        title = " ".join(words[:8])
-        # Strip trailing stop words that sound awkward at sentence end
-        trailing_stop = {"and", "or", "but", "the", "a", "an", "in", "of", "to"}
-        while title.split()[-1].lower() in trailing_stop and len(title.split()) > 3:
-            title = " ".join(title.split()[:-1])
-        title = title.rstrip(",:;") + "…"
+        return first.rstrip(".")
 
-    return title
+    title = " ".join(words[:8])
+    # Strip trailing stop words
+    stop = {"and", "or", "but", "the", "a", "an", "in", "of", "to", "is", "are"}
+    while title.split()[-1].lower() in stop and len(title.split()) > 3:
+        title = " ".join(title.split()[:-1])
+    return title.rstrip(",:;") + "…"
 
 
 # ── Public contract ───────────────────────────────────────────────────────────
