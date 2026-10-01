@@ -11,8 +11,12 @@ Linux production deployments use the default prefork pool automatically.
 
 Start the worker:
   celery -A app.worker.celery_app worker --pool=solo --loglevel=info
+
+Start the beat scheduler (for periodic cleanup):
+  celery -A app.worker.celery_app beat --loglevel=info
 """
 from celery import Celery
+from celery.schedules import crontab
 
 from app.core.config import settings
 
@@ -20,7 +24,7 @@ celery_app = Celery(
     "echotag",
     broker=settings.REDIS_URL,
     backend=settings.REDIS_URL,
-    include=["app.worker.tasks"],
+    include=["app.worker.tasks", "app.worker.cleanup"],
 )
 
 celery_app.conf.update(
@@ -30,7 +34,15 @@ celery_app.conf.update(
     timezone="UTC",
     enable_utc=True,
     # Retry policy — tasks that fail will NOT auto-retry by default.
-    # Individual tasks can override this.
+    # Individual tasks can override this (see tasks.py).
     task_acks_late=True,
     worker_prefetch_multiplier=1,
+    # ── Beat schedule: periodic tasks ─────────────────────────────────────
+    beat_schedule={
+        "cleanup-expired-jobs": {
+            "task": "echotag.cleanup_expired_jobs",
+            "schedule": crontab(hour=3, minute=0),  # Run daily at 3:00 AM UTC
+            "options": {"queue": "default"},
+        },
+    },
 )
