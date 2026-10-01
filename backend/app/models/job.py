@@ -1,4 +1,4 @@
-﻿"""
+"""
 EchoTag - Job document model and CRUD helpers.
 
 MongoDB collection: jobs
@@ -89,3 +89,32 @@ async def update_highlight_path(job_id: str, path: str) -> None:
         {"job_id": job_id},
         {"$set": {"highlight_clip_path": path}},
     )
+
+
+async def list_jobs(skip: int = 0, limit: int = 50) -> List[Dict[str, Any]]:
+    """
+    List all jobs, newest first, with lightweight fields only.
+    Used by the job history page — excludes large transcript/chapter data.
+    """
+    db = get_database()
+    projection = {
+        "_id": 0,
+        "job_id": 1,
+        "filename": 1,
+        "upload_time": 1,
+        "status": 1,
+        "error": 1,
+    }
+    cursor = db[COLLECTION].find(
+        {}, projection
+    ).sort("upload_time", -1).skip(skip).limit(limit)
+
+    return await cursor.to_list(length=limit)
+
+
+async def delete_job(job_id: str) -> bool:
+    """Delete a job document. Returns True if a document was deleted."""
+    db = get_database()
+    result = await db[COLLECTION].delete_one({"job_id": job_id})
+    return result.deleted_count > 0
+

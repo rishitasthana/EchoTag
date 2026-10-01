@@ -54,6 +54,17 @@ class Settings(BaseSettings):
     # Hard ceiling on audio duration. Files beyond this get an explicit error.
     MAX_DURATION_S: int = 7200  # 2 hours
 
+    # ── Highlight Clip ────────────────────────────────────────────────────────
+    # Maximum duration for the auto-generated highlight clip (seconds).
+    HIGHLIGHT_DURATION_S: float = 120.0  # 2 minutes
+
+    # ── Job Cleanup ───────────────────────────────────────────────────────────
+    # Jobs older than this are deleted by the scheduled cleanup task.
+    JOB_TTL_DAYS: int = 7
+
+    # ── Rate Limiting ─────────────────────────────────────────────────────────
+    RATE_LIMIT: str = "10/minute"  # slowapi format
+
     # ── CORS ──────────────────────────────────────────────────────────────────
     CORS_ORIGINS: List[str] = ["http://localhost:5173"]
 
