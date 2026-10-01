@@ -109,6 +109,34 @@ class TestFillerDetection:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
+# Speaker Tagger Tests
+# ══════════════════════════════════════════════════════════════════════════════
+
+class TestSpeakerTagger:
+    """Tests for pipeline.speaker_tagger."""
+
+    def test_single_speaker_continuation(self):
+        from pipeline.speaker_tagger import tag_speakers
+        sentences = [
+            {"start": 0.0, "end": 2.0, "text": "First sentence."},
+            {"start": 2.2, "end": 4.5, "text": "Second sentence."},
+        ]
+        res = tag_speakers(sentences, silence_threshold_s=1.0)
+        assert res[0]["speaker"] == "Speaker 1"
+        assert res[1]["speaker"] == "Speaker 1"
+
+    def test_speaker_switch_on_pause(self):
+        from pipeline.speaker_tagger import tag_speakers
+        sentences = [
+            {"start": 0.0, "end": 2.0, "text": "First speaker talks."},
+            {"start": 4.0, "end": 6.5, "text": "Second speaker responds after pause."},
+        ]
+        res = tag_speakers(sentences, silence_threshold_s=1.0)
+        assert res[0]["speaker"] == "Speaker 1"
+        assert res[1]["speaker"] == "Speaker 2"
+
+
+# ══════════════════════════════════════════════════════════════════════════════
 # Summarization Tests
 # ══════════════════════════════════════════════════════════════════════════════
 
