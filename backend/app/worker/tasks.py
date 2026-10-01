@@ -1,5 +1,5 @@
 """
-EchoTag — Celery pipeline task (Stage 5: fully wired).
+EchoTag — Celery pipeline task (all stages wired).
 
 Pipeline sequence:
   0.5  Audio normalisation (ffmpeg → 16 kHz mono WAV)
@@ -9,10 +9,14 @@ Pipeline sequence:
   3    Summarization (distilbart-cnn-12-6 per chapter)
   4a   Filler word detection (regex on in-memory word timestamps)
   4b   Dead air detection (librosa)
-  5    MongoDB persistence with granular status updates
+  5a   Highlight clip generation (ffmpeg → most content-dense chapter)
+  5b   MongoDB persistence with granular status updates
 
 Error handling: any unhandled exception sets status='failed' and writes the
 error message to MongoDB — tasks never fail silently.
+
+Retry policy: transient errors (e.g. MongoDB connection drops, resource
+exhaustion) are retried up to 3 times with exponential backoff.
 """
 import asyncio
 from pathlib import Path
@@ -29,7 +33,15 @@ def _run_async(coro):
         loop.close()
 
 
-@celery_app.task(bind=True, name="echotag.process_audio")
+@celery_app.task(
+    bind=True,
+    name="echotag.process_audio",
+    max_retries=3,
+    default_retry_delay=30,            # 30 seconds initial delay
+    retry_backoff=True,                # exponential backoff: 30s, 60s, 120s
+    retry_backoff_max=300,             # cap at 5 minutes
+    retry_jitter=True,                 # randomize to avoid thundering herd
+)
 def process_audio_task(self, job_id: str) -> dict:
     """
     Full EchoTag processing pipeline.
@@ -42,6 +54,7 @@ def process_audio_task(self, job_id: str) -> dict:
         update_job_status,
         update_job_transcript,
         update_job_results,
+        update_highlight_path,
     )
 
     try:
@@ -98,7 +111,15 @@ def process_audio_task(self, job_id: str) -> dict:
         from pipeline.dead_air import detect_dead_air
         dead_air_timestamps = detect_dead_air(normalized_path)
 
-        # ── Stage 5: Persist All Results ──────────────────────────────────────
+        # ── Stage 5a: Highlight Clip Generation ───────────────────────────────
+        from pipeline.highlight_clip import generate_highlight_clip
+        highlight_filename = generate_highlight_clip(
+            job_id, chapters, sentences,
+        )
+        if highlight_filename:
+            _run_async(update_highlight_path(job_id, highlight_filename))
+
+        # ── Stage 5b: Persist All Results ─────────────────────────────────────
         _run_async(update_job_results(
             job_id,
             chapters=chapters,
@@ -116,4 +137,9 @@ def process_audio_task(self, job_id: str) -> dict:
         error_msg = f"{type(exc).__name__}: {exc}"
         print(f"[tasks] Job {job_id} FAILED: {error_msg}")
         _run_async(update_job_status(job_id, "failed", error=error_msg))
+
+        # Retry on transient errors (connection issues, timeouts)
+        if isinstance(exc, (ConnectionError, TimeoutError, OSError)):
+            raise self.retry(exc=exc)
+
         raise  # Re-raise so Celery records the task as FAILURE
