@@ -1,7 +1,7 @@
 import React, { useState, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useJobStatus } from '../hooks/useJobStatus'
-import { getExportUrl } from '../api/client'
+import { getExportUrl, updateChapters } from '../api/client'
 import AudioPlayer from '../components/AudioPlayer'
 import ChapterSidebar from '../components/ChapterSidebar'
 import TranscriptPanel from '../components/TranscriptPanel'
@@ -12,6 +12,7 @@ export default function PlayerPage() {
   const { results, isLoading, status } = useJobStatus(jobId)
   const [currentTime, setCurrentTime] = useState(0)
   const [seekTo, setSeekTo] = useState(null)
+  const [localChapters, setLocalChapters] = useState(null)
 
   const handleChapterClick = useCallback((startTime) => {
     setSeekTo(startTime + 0.001) // tiny offset forces effect re-run
@@ -20,6 +21,18 @@ export default function PlayerPage() {
   const handleTranscriptSeek = useCallback((startTime) => {
     setSeekTo(startTime + 0.001)
   }, [])
+
+  const chapters = localChapters || results?.chapters || []
+
+  const handleChapterUpdate = useCallback(async (idx, newTitle) => {
+    const updated = chapters.map((ch, i) => i === idx ? { ...ch, title: newTitle } : ch)
+    setLocalChapters(updated)
+    try {
+      await updateChapters(jobId, updated)
+    } catch (err) {
+      console.error('Failed to persist chapter title edit:', err)
+    }
+  }, [chapters, jobId])
 
   if (isLoading || !results) {
     return (
@@ -33,7 +46,7 @@ export default function PlayerPage() {
     )
   }
 
-  const { transcript = [], chapters = [], filler_timestamps = [], dead_air_timestamps = [], filename } = results
+  const { transcript = [], filler_timestamps = [], dead_air_timestamps = [], filename } = results
 
   return (
     <div style={{
@@ -122,6 +135,7 @@ export default function PlayerPage() {
             chapters={chapters}
             currentTime={currentTime}
             onChapterClick={handleChapterClick}
+            onChapterUpdate={handleChapterUpdate}
           />
         </aside>
 

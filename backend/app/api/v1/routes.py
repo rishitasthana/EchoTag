@@ -132,3 +132,35 @@ async def stream_audio(job_id: str):
         media_type=media_type or "audio/mpeg",
         filename=job["filename"],
     )
+
+
+@router.put("/chapters/{job_id}")
+async def update_chapters(job_id: str, payload: __import__("app.api.v1.schemas", fromlist=["UpdateChaptersRequest"]).UpdateChaptersRequest):
+    """Update chapter titles and summaries for a completed job."""
+    job = await get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found.")
+
+    from app.core.database import get_database
+    db = get_database()
+    chapters_data = [ch.model_dump() for ch in payload.chapters]
+    await db["jobs"].update_one(
+        {"job_id": job_id},
+        {"$set": {"chapters": chapters_data}}
+    )
+    return {"status": "ok", "message": "Chapters updated successfully", "chapters": chapters_data}
+
+
+@router.get("/jobs")
+async def get_recent_jobs(limit: int = 20):
+    """Retrieve recent processing jobs (history)."""
+    from app.core.database import get_database
+    db = get_database()
+    cursor = db["jobs"].find(
+        {},
+        {"_id": 0, "job_id": 1, "filename": 1, "upload_time": 1, "status": 1, "error": 1}
+    ).sort("upload_time", -1).limit(limit)
+
+    jobs = await cursor.to_list(length=limit)
+    return {"jobs": jobs}
+
