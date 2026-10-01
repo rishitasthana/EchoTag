@@ -3,6 +3,7 @@ EchoTag — Async MongoDB client (motor).
 The client is created once at application startup and shared across all requests.
 """
 import asyncio
+
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 
 from app.core.config import settings
@@ -30,7 +31,6 @@ def get_database() -> AsyncIOMotorDatabase:
 
 async def close_database() -> None:
     """Close all motor clients — call on application shutdown."""
-    global _clients
     for client in list(_clients.values()):
         client.close()
     _clients.clear()

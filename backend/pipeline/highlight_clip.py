@@ -80,9 +80,12 @@ def generate_highlight_clip(
     output_filename = "highlight.mp3"
     output_path = source_path.parent / output_filename
 
+    from pipeline.audio_normalizer import _get_ffmpeg_exe
+    ffmpeg_exe = _get_ffmpeg_exe()
+
     subprocess.run(
         [
-            "ffmpeg",
+            ffmpeg_exe,
             "-y",
             "-i", str(source_path),
             "-ss", str(round(clip_start, 3)),

@@ -7,6 +7,8 @@ regardless of what format the user uploaded (mp3, m4a, ogg, flac, webm, …).
 
 Also checks audio duration against the configured hard cap.
 """
+import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -18,21 +20,48 @@ class AudioTooLongError(ValueError):
     """Raised when audio exceeds MAX_DURATION_S."""
 
 
+def _get_ffmpeg_exe() -> str:
+    """Return system ffmpeg executable path, falling back to imageio_ffmpeg if needed."""
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg:
+        return ffmpeg
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:  # noqa: BLE001
+        return "ffmpeg"
+
+
 def _get_duration(path: Path) -> float:
-    """Return audio duration in seconds using ffprobe."""
-    result = subprocess.run(
-        [
-            "ffprobe",
-            "-v", "error",
-            "-show_entries", "format=duration",
-            "-of", "default=noprint_wrappers=1:nokey=1",
-            str(path),
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return float(result.stdout.strip())
+    """Return audio duration in seconds using ffprobe or ffmpeg info parsing."""
+    ffprobe = shutil.which("ffprobe")
+    if ffprobe:
+        try:
+            result = subprocess.run(
+                [
+                    ffprobe,
+                    "-v", "error",
+                    "-show_entries", "format=duration",
+                    "-of", "default=noprint_wrappers=1:nokey=1",
+                    str(path),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            return float(result.stdout.strip())
+        except Exception:  # noqa: BLE001, S110
+            pass
+
+    # Fallback: parse Duration from ffmpeg -i output
+    ffmpeg = _get_ffmpeg_exe()
+    result = subprocess.run([ffmpeg, "-i", str(path)], capture_output=True, text=True, check=False)
+    match = re.search(r"Duration:\s*(\d+):(\d+):(\d+\.\d+)", result.stderr)
+    if match:
+        hours, mins, secs = match.groups()
+        return float(hours) * 3600 + float(mins) * 60 + float(secs)
+
+    return 0.0
 
 
 def normalize(input_path: Path, job_id: str) -> Path:
@@ -60,10 +89,11 @@ def normalize(input_path: Path, job_id: str) -> Path:
 
     # ── Normalise ─────────────────────────────────────────────────────────────
     output_path = get_normalized_path(job_id)
+    ffmpeg_exe = _get_ffmpeg_exe()
 
     subprocess.run(
         [
-            "ffmpeg",
+            ffmpeg_exe,
             "-y",                    # overwrite if exists
             "-i", str(input_path),
             "-ac", "1",              # mono
