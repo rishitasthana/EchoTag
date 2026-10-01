@@ -27,4 +27,6 @@ export const getResults = async (jobId) => {
 
 export const getAudioUrl = (jobId) => `/api/v1/audio/${jobId}`
 
+export const getExportUrl = (jobId, format) => `/api/v1/export/${jobId}/${format}`
+
 export default api

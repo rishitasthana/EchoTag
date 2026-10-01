@@ -1,6 +1,7 @@
 import React, { useState, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useJobStatus } from '../hooks/useJobStatus'
+import { getExportUrl } from '../api/client'
 import AudioPlayer from '../components/AudioPlayer'
 import ChapterSidebar from '../components/ChapterSidebar'
 import TranscriptPanel from '../components/TranscriptPanel'
@@ -66,12 +67,39 @@ export default function PlayerPage() {
             {filename && <span style={{ color: 'var(--text-secondary)', fontWeight: 400, marginLeft: 10 }}>— {filename}</span>}
           </h1>
         </div>
-        <div style={{ display: 'flex', gap: '10px', fontSize: '12px', color: 'var(--text-muted)' }}>
-          <span>{chapters.length} chapters</span>
-          <span>·</span>
-          <span>{filler_timestamps.length} fillers</span>
-          <span>·</span>
-          <span>{dead_air_timestamps.length} dead air</span>
+        <div style={{ display: 'flex', gap: '14px', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '10px', fontSize: '12px', color: 'var(--text-muted)' }}>
+            <span>{chapters.length} chapters</span>
+            <span>·</span>
+            <span>{filler_timestamps.length} fillers</span>
+            <span>·</span>
+            <span>{dead_air_timestamps.length} dead air</span>
+          </div>
+
+          <select
+            aria-label="Export transcript"
+            onChange={(e) => {
+              if (e.target.value) {
+                window.open(getExportUrl(jobId, e.target.value), '_blank')
+                e.target.value = ''
+              }
+            }}
+            defaultValue=""
+            className="btn-ghost"
+            style={{
+              fontSize: '12px',
+              padding: '6px 12px',
+              background: 'var(--bg-elevated)',
+              color: 'var(--text-primary)',
+              cursor: 'pointer',
+            }}
+          >
+            <option value="" disabled>📥 Export Transcript…</option>
+            <option value="srt">SRT Subtitles (.srt)</option>
+            <option value="vtt">WebVTT Subtitles (.vtt)</option>
+            <option value="txt">Plain Text (.txt)</option>
+            <option value="json">Full JSON (.json)</option>
+          </select>
         </div>
       </header>
 
