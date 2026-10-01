@@ -2,7 +2,7 @@ import axios from 'axios'
 
 const api = axios.create({
   baseURL: '/api/v1',
-  timeout: 30000,
+  timeout: 600000, // 10 minutes
 })
 
 export const uploadAudio = async (file, onUploadProgress) => {
@@ -10,6 +10,7 @@ export const uploadAudio = async (file, onUploadProgress) => {
   formData.append('file', file)
   const res = await api.post('/upload', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 0, // unlimited timeout for file uploads
     onUploadProgress,
   })
   return res.data

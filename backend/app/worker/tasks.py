@@ -25,8 +25,9 @@ from app.worker.celery_app import celery_app
 
 
 def _run_async(coro):
-    """Run an async coroutine from a synchronous Celery task."""
+    """Run an async coroutine from a synchronous Celery task or background thread."""
     loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
     try:
         return loop.run_until_complete(coro)
     finally:

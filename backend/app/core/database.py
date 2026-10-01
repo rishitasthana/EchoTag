@@ -2,19 +2,25 @@
 EchoTag — Async MongoDB client (motor).
 The client is created once at application startup and shared across all requests.
 """
+import asyncio
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 
 from app.core.config import settings
 
-_client: AsyncIOMotorClient | None = None
+_clients: dict[int, AsyncIOMotorClient] = {}
 
 
 def get_client() -> AsyncIOMotorClient:
-    """Return the shared motor client, initialising it if needed."""
-    global _client
-    if _client is None:
-        _client = AsyncIOMotorClient(settings.MONGO_URI)
-    return _client
+    """Return a motor client bound to the current event loop."""
+    try:
+        loop = asyncio.get_running_loop()
+        loop_id = id(loop)
+    except RuntimeError:
+        loop_id = 0
+
+    if loop_id not in _clients:
+        _clients[loop_id] = AsyncIOMotorClient(settings.MONGO_URI)
+    return _clients[loop_id]
 
 
 def get_database() -> AsyncIOMotorDatabase:
@@ -23,8 +29,8 @@ def get_database() -> AsyncIOMotorDatabase:
 
 
 async def close_database() -> None:
-    """Close the motor client — call on application shutdown."""
-    global _client
-    if _client is not None:
-        _client.close()
-        _client = None
+    """Close all motor clients — call on application shutdown."""
+    global _clients
+    for client in list(_clients.values()):
+        client.close()
+    _clients.clear()

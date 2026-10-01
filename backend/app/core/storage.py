@@ -22,18 +22,27 @@ def _job_dir(job_id: str) -> Path:
 
 # ── Public interface ──────────────────────────────────────────────────────────
 
-async def save_upload(file: UploadFile, job_id: str) -> Path:
+async def save_upload(file: UploadFile, job_id: str, max_bytes: int | None = None) -> Path:
     """
-    Persist an uploaded file to local storage.
-
+    Persist an uploaded file to local storage in chunks.
     Returns the absolute path to the saved file.
-    When replacing with S3: return the object key / presigned URL instead.
     """
     suffix = Path(file.filename or "audio").suffix or ".audio"
     dest = _job_dir(job_id) / f"original{suffix}"
 
-    content = await file.read()
-    dest.write_bytes(content)
+    total_read = 0
+    with dest.open("wb") as out_file:
+        while chunk := await file.read(1024 * 1024):  # 1MB chunk
+            total_read += len(chunk)
+            if max_bytes and total_read > max_bytes:
+                out_file.close()
+                dest.unlink(missing_ok=True)
+                from fastapi import HTTPException, status
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail="File exceeds the maximum upload size limit.",
+                )
+            out_file.write(chunk)
     return dest
 
 
