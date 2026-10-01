@@ -28,7 +28,15 @@ export default function AudioPlayer({
   const [playing, setPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [audioDuration, setAudioDuration] = useState(duration || 0)
+  const [playbackRate, setPlaybackRate] = useState(1.0)
   const scrubberRef = useRef(null)
+
+  // Sync playback speed
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.playbackRate = playbackRate
+    }
+  }, [playbackRate])
 
   // Seek from external (chapter sidebar click)
   useEffect(() => {
@@ -45,7 +53,8 @@ export default function AudioPlayer({
 
   const handleLoadedMetadata = useCallback(() => {
     setAudioDuration(audioRef.current?.duration ?? 0)
-  }, [])
+    if (audioRef.current) audioRef.current.playbackRate = playbackRate
+  }, [playbackRate])
 
   const togglePlay = useCallback(() => {
     const audio = audioRef.current
@@ -183,6 +192,34 @@ export default function AudioPlayer({
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: '13px', color: 'var(--text-muted)' }}>
             {formatTime(audioDuration)}
           </span>
+        </div>
+
+        {/* Playback speed selector */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <select
+            id="playback-speed-select"
+            aria-label="Playback speed"
+            value={playbackRate}
+            onChange={(e) => setPlaybackRate(parseFloat(e.target.value))}
+            className="btn-ghost"
+            style={{
+              padding: '4px 8px',
+              fontSize: '12px',
+              fontWeight: 600,
+              fontFamily: 'var(--font-mono)',
+              background: 'var(--bg-glass)',
+              color: 'var(--accent-light)',
+              borderRadius: 'var(--r-sm)',
+              cursor: 'pointer',
+            }}
+          >
+            <option value="0.5">0.5x</option>
+            <option value="0.75">0.75x</option>
+            <option value="1">1.0x</option>
+            <option value="1.25">1.25x</option>
+            <option value="1.5">1.5x</option>
+            <option value="2">2.0x</option>
+          </select>
         </div>
 
         {/* Legend */}
