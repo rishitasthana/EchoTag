@@ -4,6 +4,7 @@ EchoTag - Job document model and CRUD helpers.
 MongoDB collection: jobs
 All DB writes go through these helpers to keep routes and tasks clean.
 """
+import secrets
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -21,10 +22,13 @@ def _new_job_doc(
     original_path: str,
     file_hash: str | None = None,
     user_id: str | None = None,
+    options: dict | None = None,
+    title: str | None = None,
 ) -> dict[str, Any]:
     return {
         "job_id": job_id,
         "filename": filename,
+        "title": title,
         "original_path": original_path,
         "file_hash": file_hash,
         "user_id": user_id,
@@ -40,15 +44,35 @@ def _new_job_doc(
         "speaker_map": {},
         "language": None,
         "language_probability": None,
+        "playback_position": 0.0,
+        "options": options or {},
+        "tags": [],
+        "action_items": [],
+        "share_token": None,
     }
 
 
 # -- CRUD helpers --
 
-async def create_job(filename: str, original_path: str) -> str:
+async def create_job(
+    filename: str,
+    original_path: str = "",
+    file_hash: str | None = None,
+    user_id: str | None = None,
+    options: dict | None = None,
+    title: str | None = None,
+) -> str:
     """Insert a new job document and return its job_id."""
     job_id = str(uuid.uuid4())
-    doc = _new_job_doc(job_id, filename, original_path)
+    doc = _new_job_doc(
+        job_id,
+        filename,
+        original_path,
+        file_hash=file_hash,
+        user_id=user_id,
+        options=options,
+        title=title,
+    )
     db = get_database()
     await db[COLLECTION].insert_one(doc)
     return job_id
@@ -125,16 +149,86 @@ async def update_job_results(
     chapters: list[dict],
     filler_timestamps: list[float],
     dead_air_timestamps: list[dict],
+    tags: list[str] | None = None,
+    action_items: list[dict] | None = None,
+    title: str | None = None,
 ) -> None:
+    db = get_database()
+    update_data: dict[str, Any] = {
+        "chapters": chapters,
+        "filler_timestamps": filler_timestamps,
+        "dead_air_timestamps": dead_air_timestamps,
+    }
+    if tags is not None:
+        update_data["tags"] = tags
+    if action_items is not None:
+        update_data["action_items"] = action_items
+    if title is not None:
+        update_data["title"] = title
+
+    await db[COLLECTION].update_one(
+        {"job_id": job_id},
+        {"$set": update_data},
+    )
+
+
+async def update_job_title(job_id: str, title: str) -> bool:
+    """Update title of a job."""
+    db = get_database()
+    res = await db[COLLECTION].update_one(
+        {"job_id": job_id},
+        {"$set": {"title": title.strip()}},
+    )
+    return res.modified_count > 0 or res.matched_count > 0
+
+
+async def update_job_action_item(job_id: str, idx: int, done: bool) -> list[dict] | None:
+    """Update completed status of action item at index idx."""
+    job = await get_job(job_id)
+    if not job:
+        return None
+    action_items = list(job.get("action_items") or [])
+    if 0 <= idx < len(action_items):
+        action_items[idx]["completed"] = bool(done)
+        action_items[idx]["done"] = bool(done)
+    else:
+        new_item = {
+            "id": f"act-{idx+1}",
+            "task": f"Action Item #{idx+1}",
+            "owner": "Team",
+            "completed": bool(done),
+            "done": bool(done),
+        }
+        while len(action_items) < idx:
+            action_items.append({"id": f"act-{len(action_items)+1}", "task": "Task", "completed": False, "done": False})
+        if len(action_items) == idx:
+            action_items.append(new_item)
+        else:
+            action_items[idx] = new_item
+
     db = get_database()
     await db[COLLECTION].update_one(
         {"job_id": job_id},
-        {"$set": {
-            "chapters": chapters,
-            "filler_timestamps": filler_timestamps,
-            "dead_air_timestamps": dead_air_timestamps,
-        }},
+        {"$set": {"action_items": action_items}},
     )
+    return action_items
+
+
+async def create_share_token(job_id: str) -> str:
+    """Generate and store a share token for a job."""
+    db = get_database()
+    token = secrets.token_urlsafe(16)
+    await db[COLLECTION].update_one(
+        {"job_id": job_id},
+        {"$set": {"share_token": token}},
+    )
+    return token
+
+
+async def get_job_by_share_token(token: str) -> dict[str, Any] | None:
+    """Fetch a job document by its share token."""
+    db = get_database()
+    return await db[COLLECTION].find_one({"share_token": token}, {"_id": 0})
 
 
 async def update_highlight_path(job_id: str, path: str) -> None:
@@ -153,21 +247,34 @@ async def update_job_language(job_id: str, language: str, language_probability: 
     )
 
 
+async def update_job_progress(job_id: str, position: float) -> None:
+    """Save audio playback position for resume / continue listening."""
+    db = get_database()
+    await db[COLLECTION].update_one(
+        {"job_id": job_id},
+        {"$set": {"playback_position": round(max(0.0, float(position)), 2)}},
+    )
+
+
 async def list_jobs(user_id: str | None = None, skip: int = 0, limit: int = 50) -> list[dict[str, Any]]:
     """
     List jobs, newest first, enriched with accurate titles, duration,
     actual chapter counts, detected language, and real error/failure stages.
     If user_id is provided, only return jobs belonging to that user.
+    If user_id is None, return empty list (logged-out visitors see 0 recordings).
+    Recordings with no user_id are never returned.
     """
+    if not user_id:
+        return []
+
     db = get_database()
-    query: dict[str, Any] = {}
-    if user_id:
-        query = {"$or": [{"user_id": user_id}, {"user_id": None}]}
+    query: dict[str, Any] = {"user_id": user_id}
 
     projection = {
         "_id": 0,
         "job_id": 1,
         "filename": 1,
+        "title": 1,
         "upload_time": 1,
         "status": 1,
         "error": 1,
@@ -178,6 +285,9 @@ async def list_jobs(user_id: str | None = None, skip: int = 0, limit: int = 50) 
         "language": 1,
         "language_probability": 1,
         "user_id": 1,
+        "playback_position": 1,
+        "tags": 1,
+        "action_items": 1,
     }
     cursor = db[COLLECTION].find(
         query, projection
@@ -194,9 +304,9 @@ async def list_jobs(user_id: str | None = None, skip: int = 0, limit: int = 50) 
         elif chapters:
             duration = max(c.get("end", 0.0) for c in chapters)
 
-        # Derive title: first chapter title, or clean filename
-        title = None
-        if chapters and len(chapters) > 0 and chapters[0].get("title"):
+        # Prioritize persisted title, then first chapter title, then clean filename
+        title = j.get("title")
+        if not title and chapters and len(chapters) > 0 and chapters[0].get("title"):
             first_title = chapters[0]["title"].strip()
             if first_title:
                 title = first_title[:55] + "..." if len(first_title) > 55 else first_title
@@ -206,7 +316,8 @@ async def list_jobs(user_id: str | None = None, skip: int = 0, limit: int = 50) 
             clean_name = raw_name.rsplit(".", 1)[0].replace("_", " ").strip()
             title = clean_name or "Studio Recording"
 
-        actions_count = sum(1 for c in chapters if c.get("summary"))
+        stored_actions = j.get("action_items") or []
+        actions_count = len(stored_actions) if stored_actions else sum(1 for c in chapters if c.get("summary"))
 
         enriched.append({
             "job_id": j["job_id"],
@@ -223,6 +334,9 @@ async def list_jobs(user_id: str | None = None, skip: int = 0, limit: int = 50) 
             "language": j.get("language"),
             "language_probability": j.get("language_probability"),
             "user_id": j.get("user_id"),
+            "playback_position": round(float(j.get("playback_position") or 0.0), 1),
+            "tags": j.get("tags") or [],
+            "action_items": stored_actions,
         })
 
     return enriched
