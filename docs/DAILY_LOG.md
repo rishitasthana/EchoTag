@@ -2,3 +2,4 @@
 
 - **2026-10-01**: feat(privacy): add user_id data isolation and orphan assignment script
 - **2026-10-02**: feat(models): enforce user_id query filtering in list_jobs
+- **2026-10-03**: feat(api): add PUT /auth/me endpoint for user profile name persistence

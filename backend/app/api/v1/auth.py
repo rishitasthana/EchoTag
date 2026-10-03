@@ -18,6 +18,7 @@ from app.api.v1.schemas import (
     AuthResponse,
     LoginRequest,
     SignUpRequest,
+    UpdateProfileRequest,
     UserResponse,
 )
 from app.core.security import (
@@ -30,6 +31,7 @@ from app.models.user import (
     create_user,
     get_user_by_email,
     get_user_by_id,
+    update_user_profile,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -126,6 +128,24 @@ async def login(payload: LoginRequest) -> AuthResponse:
 async def get_me(user: dict = Depends(require_current_user)) -> UserResponse:  # noqa: B008
     """Return profile of currently authenticated user."""
     return UserResponse(**user)
+
+
+@router.put("/me", response_model=UserResponse)
+async def update_me(
+    payload: UpdateProfileRequest,
+    user: dict = Depends(require_current_user),  # noqa: B008
+) -> UserResponse:
+    """Update profile of currently authenticated user."""
+    trimmed = payload.name.strip()
+    if not trimmed:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Name cannot be empty.",
+        )
+    updated = await update_user_profile(user["user_id"], {"name": trimmed})
+    if not updated:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+    return UserResponse(**updated)
 
 
 @router.post("/demo", response_model=AuthResponse)
