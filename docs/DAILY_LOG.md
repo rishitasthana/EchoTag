@@ -4,3 +4,4 @@
 - **2026-10-02**: feat(models): enforce user_id query filtering in list_jobs
 - **2026-10-03**: feat(api): add PUT /auth/me endpoint for user profile name persistence
 - **2026-10-04**: docs(security): document multi-tenant data isolation and recording ownership
+- **2026-10-05**: test(privacy): add test_phase1 isolation and orphan assignment tests
