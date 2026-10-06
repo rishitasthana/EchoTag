@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { getMe, loginUser, signupUser, demoLogin } from '../api/client'
+import { getMe, loginUser, signupUser, demoLogin, updateProfile } from '../api/client'
 import { AuthContext } from './AuthContextInstance'
 
 export function AuthProvider({ children }) {
@@ -101,6 +101,16 @@ export function AuthProvider({ children }) {
     })
   }, [])
 
+  const updateProfileName = useCallback(async (newName) => {
+    const updated = await updateProfile(newName)
+    setUser(updated)
+    localStorage.setItem('echotag_user_obj', JSON.stringify(updated))
+    if (updated.name) {
+      localStorage.setItem('echotag_user', updated.name)
+    }
+    return updated
+  }, [])
+
   const value = {
     user,
     token,
@@ -111,6 +121,7 @@ export function AuthProvider({ children }) {
     loginDemoAccount,
     logout,
     updateUser,
+    updateProfileName,
   }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
