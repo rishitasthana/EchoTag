@@ -6,3 +6,4 @@
 - **2026-10-04**: docs(security): document multi-tenant data isolation and recording ownership
 - **2026-10-05**: test(privacy): add test_phase1 isolation and orphan assignment tests
 - **2026-10-06**: feat(frontend): add updateProfileName method in AuthContext
+- **2026-10-07**: feat(frontend): add localized time-of-day greeting in studio header
