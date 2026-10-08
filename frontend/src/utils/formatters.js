@@ -23,6 +23,16 @@ export function formatRelativeTime(dateInput) {
   })
 }
 
+export function formatFullDate(dateInput) {
+  if (!dateInput) return ''
+  const date = new Date(dateInput)
+  if (isNaN(date.getTime())) return ''
+  return date.toLocaleString(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+}
+
 export function formatDuration(seconds) {
   if (!seconds || seconds <= 0) return '0:00'
   const total = Math.round(seconds)

@@ -7,3 +7,4 @@
 - **2026-10-05**: test(privacy): add test_phase1 isolation and orphan assignment tests
 - **2026-10-06**: feat(frontend): add updateProfileName method in AuthContext
 - **2026-10-07**: feat(frontend): add localized time-of-day greeting in studio header
+- **2026-10-08**: feat(frontend): implement inline profile name editing on home screen
