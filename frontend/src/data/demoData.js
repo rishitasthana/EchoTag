@@ -225,7 +225,7 @@ export const DEMO_SESSIONS = {
     job_id: 'demo-3',
     filename: 'TechCrunch Founder Pitch & Strategy.mp3',
     title: 'TechCrunch Founder Pitch & Strategy',
-    subtitle: 'Demo Day Series A Prep • 2 Speakers',
+    subtitle: 'Demo Day Series A Prep • 2 speaker turns',
     category: 'Strategy & Pitch',
     duration: 2052, // 34m 12s
     upload_time: '2026-11-17T12:00:00Z',
