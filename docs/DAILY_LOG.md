@@ -11,3 +11,4 @@
 - **2026-10-09**: feat(frontend): add one-click try demo account button to header navigation
 - **2026-10-10**: feat(frontend): add guest warning banner and disable upload for unauthenticated users
 - **2026-10-11**: feat(frontend): rename continue listening to featured demos for curated sessions
+- **2026-10-12**: feat(models): add playback_position field and update_job_progress helper
