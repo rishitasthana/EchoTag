@@ -14,6 +14,7 @@ class UploadResponse(BaseModel):
 class ImportUrlRequest(BaseModel):
     url: str
     force: bool = False
+    options: dict | None = None
 
 
 class StatusResponse(BaseModel):
@@ -34,7 +35,7 @@ class Chapter(BaseModel):
     end: float
     title: str
     summary: str
-    sentence_indices: list[int]
+    sentence_indices: list[int] = []
 
 
 class DeadAirSpan(BaseModel):
@@ -42,9 +43,26 @@ class DeadAirSpan(BaseModel):
     end: float
 
 
+class PipelineOptions(BaseModel):
+    whisper_model: str = "small"
+    enable_diarization: bool = True
+    enable_speaker_turns: bool = True
+    enable_chaptering: bool = True
+    enable_fillers: bool = True
+    task: str = "transcribe"
+
+
+class ActionItem(BaseModel):
+    id: str
+    task: str
+    owner: str = "Team"
+    completed: bool = False
+
+
 class JobResult(BaseModel):
     job_id: str
     filename: str
+    title: str | None = None
     upload_time: datetime
     status: str
     error: str | None = None
@@ -58,6 +76,11 @@ class JobResult(BaseModel):
     dead_air_timestamps: list[DeadAirSpan] = []
     highlight_clip_path: str | None = None
     speaker_map: dict[str, str] = {}
+    playback_position: float = 0.0
+    options: dict = {}
+    tags: list[str] = []
+    action_items: list[dict] = []
+    share_token: str | None = None
 
 
 class JobSummaryItem(BaseModel):
@@ -71,10 +94,13 @@ class JobSummaryItem(BaseModel):
     user_id: str | None = None
     language: str | None = None
     language_probability: float | None = None
+    playback_position: float = 0.0
     chapters_count: int = 0
     actions_count: int = 0
     duration: float = 0.0
     file_hash: str | None = None
+    tags: list[str] = []
+    action_items: list[dict] = []
 
 
 class JobListResponse(BaseModel):
@@ -154,5 +180,22 @@ class AuthResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserResponse
+
+
+class UpdateProgressRequest(BaseModel):
+    position: float
+
+
+class UpdateProfileRequest(BaseModel):
+    name: str
+
+
+class UpdateTitleRequest(BaseModel):
+    title: str
+
+
+class UpdateActionItemRequest(BaseModel):
+    done: bool
+
 
 
