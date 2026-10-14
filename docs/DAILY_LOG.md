@@ -13,3 +13,4 @@
 - **2026-10-11**: feat(frontend): rename continue listening to featured demos for curated sessions
 - **2026-10-12**: feat(models): add playback_position field and update_job_progress helper
 - **2026-10-13**: feat(api): add PUT /jobs/{id}/progress endpoint for audio progress saving
+- **2026-10-14**: feat(frontend): add in-progress continue listening cards with resume button
