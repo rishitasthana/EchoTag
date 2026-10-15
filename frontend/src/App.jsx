@@ -19,6 +19,7 @@ export default function App() {
             <Route path="/explore" element={<ExplorePage />} />
             <Route path="/upload" element={<UploadPage />} />
             <Route path="/player/:jobId" element={<PlayerPage />} />
+            <Route path="/shared/:token" element={<PlayerPage isSharedView={true} />} />
             <Route path="/login" element={<AuthPage />} />
             <Route path="/signup" element={<AuthPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
