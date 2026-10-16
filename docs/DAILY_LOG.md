@@ -15,3 +15,4 @@
 - **2026-10-13**: feat(api): add PUT /jobs/{id}/progress endpoint for audio progress saving
 - **2026-10-14**: feat(frontend): add in-progress continue listening cards with resume button
 - **2026-10-15**: feat(frontend): throttle audio player progress sync to every 5 seconds
+- **2026-10-16**: docs(architecture): document audio pipeline flow and stage execution
