@@ -29,11 +29,6 @@ try:
 except Exception:  # noqa: BLE001, S110
     pass
 
-# ── Module-level singleton ────────────────────────────────────────────────────
-# Loaded on first call to transcribe(); None until then.
-_model: WhisperModel | None = None
-
-
 class TranscriptionResult(tuple):
     """
     Subclass of tuple (segments, words) providing backward-compatible 2-element
@@ -59,26 +54,36 @@ class TranscriptionResult(tuple):
         return obj
 
 
-def _get_model() -> WhisperModel:
-    global _model
-    if _model is None:
-        print(f"[transcription] Loading Whisper '{settings.WHISPER_MODEL_SIZE}' model "
+# ── Module-level cache per model size ─────────────────────────────────────────
+_models: dict[str, WhisperModel] = {}
+
+
+def get_whisper_model(model_size: str | None = None) -> WhisperModel:
+    size = (model_size or settings.WHISPER_MODEL_SIZE).strip().lower()
+    if size not in _models:
+        print(f"[transcription] Loading Whisper '{size}' model "
               f"(device={settings.WHISPER_DEVICE}, compute={settings.WHISPER_COMPUTE_TYPE}) …")
-        _model = WhisperModel(
-            settings.WHISPER_MODEL_SIZE,
+        _models[size] = WhisperModel(
+            size,
             device=settings.WHISPER_DEVICE,
             compute_type=settings.WHISPER_COMPUTE_TYPE,
         )
-        print("[transcription] Whisper model loaded.")
-    return _model
+        print(f"[transcription] Whisper '{size}' model loaded.")
+    return _models[size]
 
 
-def transcribe(audio_path: str | Any) -> tuple[list[dict], list[dict]]:
+def transcribe(
+    audio_path: str | Any,
+    model_size: str | None = None,
+    task: str = "transcribe",
+) -> tuple[list[dict], list[dict]]:
     """
     Transcribe audio and return (segments, words).
 
     Args:
         audio_path: Path to the normalised 16 kHz mono WAV file.
+        model_size: Optional whisper model size ('tiny', 'base', 'small', 'medium').
+        task: 'transcribe' or 'translate' (Phase 3).
 
     Returns:
         segments: List of {start: float, end: float, text: str}
@@ -89,14 +94,15 @@ def transcribe(audio_path: str | Any) -> tuple[list[dict], list[dict]]:
                   Word-level timestamps for precise filler detection.
                   *** Passed in-memory only — NOT stored in MongoDB ***
     """
-    model = _get_model()
+    model = get_whisper_model(model_size)
 
-    raw_segments, _info = model.transcribe(
+    raw_segments, info = model.transcribe(
         str(audio_path),
         word_timestamps=True,    # required for filler detection
         vad_filter=True,         # skip non-speech regions
         vad_parameters={"min_silence_duration_ms": 500},
         language=None,           # auto-detect language
+        task=task,
     )
 
     segments: list[dict] = []
@@ -124,8 +130,8 @@ def transcribe(audio_path: str | Any) -> tuple[list[dict], list[dict]]:
                         "word": word_text,
                     })
 
-    detected_language = getattr(_info, "language", "en") or "en"
-    detected_prob = round(float(getattr(_info, "language_probability", 1.0) or 1.0), 3)
+    detected_language = getattr(info, "language", "en") or "en"
+    detected_prob = round(float(getattr(info, "language_probability", 1.0) or 1.0), 3)
 
     print(
         f"[transcription] Done. {len(segments)} segments, {len(words)} words detected. "

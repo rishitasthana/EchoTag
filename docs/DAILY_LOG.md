@@ -17,3 +17,4 @@
 - **2026-10-15**: feat(frontend): throttle audio player progress sync to every 5 seconds
 - **2026-10-16**: docs(architecture): document audio pipeline flow and stage execution
 - **2026-10-17**: feat(schemas): add PipelineOptions schema with model and stage toggles
+- **2026-10-18**: feat(transcription): implement module-level Whisper model cache per size
