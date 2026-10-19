@@ -92,8 +92,11 @@ def process_audio_task(self, job_id: str) -> dict:
         # ── Stage 1: Transcription ─────────────────────────────────────────────
         current_stage = "transcription"
         from pipeline.transcription import transcribe
+        options = job.get("options") or {}
+        model_size = options.get("whisper_model") or "small"
+        task = options.get("task", "transcribe")
         # transcribe() returns TranscriptionResult with segments, words, language, language_probability
-        tr_res = transcribe(normalized_path)
+        tr_res = transcribe(normalized_path, model_size=model_size, task=task)
         segments, words = tr_res.segments, tr_res.words
         detected_lang = getattr(tr_res, "language", "en")
         detected_prob = getattr(tr_res, "language_probability", 1.0)
@@ -102,9 +105,15 @@ def process_audio_task(self, job_id: str) -> dict:
         # ── Stage 1b: Sentence Splitting & Speaker Turn Detection ──────────────
         current_stage = "speaker_tagging"
         from pipeline.sentence_splitter import split_into_sentences
-        from pipeline.speaker_tagger import tag_speakers
         sentences = split_into_sentences(segments)
-        sentences = tag_speakers(sentences)
+
+        enable_speakers = options.get("enable_diarization", True) and options.get("enable_speaker_turns", True)
+        if enable_speakers:
+            from pipeline.speaker_tagger import tag_speakers
+            sentences = tag_speakers(sentences)
+        else:
+            for s in sentences:
+                s["speaker"] = "Speaker 1"
 
         # Persist sentence-level transcript to MongoDB
         _run_async(update_job_transcript(job_id, sentences))
@@ -112,30 +121,55 @@ def process_audio_task(self, job_id: str) -> dict:
         # ── Stage 2: Semantic Segmentation ────────────────────────────────────
         current_stage = "segmentation"
         _run_async(update_job_status(job_id, "segmenting"))
-        from pipeline.segmentation import segment
-        chapters = segment(sentences)
+        enable_chapters = options.get("enable_chaptering", True)
+        if enable_chapters:
+            from pipeline.segmentation import segment
+            chapters = segment(sentences)
+        else:
+            # Single chapter covering entire duration
+            dur = sentences[-1]["end"] if sentences else 0.0
+            chapters = [{
+                "start": 0.0,
+                "end": dur,
+                "text": " ".join(s.get("text", "") for s in sentences),
+                "title": "Full Recording",
+                "summary": "",
+            }]
 
-        # ── Stage 3: Summarization ────────────────────────────────────────────
+        # ── Stage 3: Summarization, AI Smart Tags & Action Items ──────────────
         current_stage = "summarization"
         _run_async(update_job_status(job_id, "summarizing"))
-        from pipeline.summarization import summarize
-        for ch in chapters:
+        from pipeline.summarization import extract_tags, summarize
+
+        full_text = " ".join(s.get("text", "") for s in sentences)
+        tags = extract_tags(full_text)
+
+        action_items: list[dict] = []
+        for i, ch in enumerate(chapters):
             result = summarize(ch.get("text", ""))
             ch["title"] = result["title"]
             ch["summary"] = result["summary"]
-            # Strip the temp 'text' field — not part of the MongoDB schema
             ch.pop("text", None)
+            if ch.get("summary"):
+                action_items.append({
+                    "id": f"act-{i+1}",
+                    "task": f"Review findings for {ch['title']}",
+                    "owner": sentences[0].get("speaker", "Team") if sentences else "Team",
+                    "completed": False,
+                    "done": False,
+                })
 
         # ── Stage 4a: Filler Word Detection ───────────────────────────────────
         current_stage = "audio_analysis"
-        # Uses in-memory `words` from Stage 1 — NOT re-read from MongoDB.
-        # This preserves word-level timestamp precision.
-        from pipeline.filler_detection import detect_fillers
-        filler_timestamps = detect_fillers(words)
-
-        # ── Stage 4b: Dead Air Detection ──────────────────────────────────────
-        from pipeline.dead_air import detect_dead_air
-        dead_air_timestamps = detect_dead_air(normalized_path)
+        enable_fillers = options.get("enable_fillers", True)
+        if enable_fillers:
+            from pipeline.filler_detection import detect_fillers
+            filler_timestamps = detect_fillers(words)
+            from pipeline.dead_air import detect_dead_air
+            dead_air_timestamps = detect_dead_air(normalized_path)
+        else:
+            filler_timestamps = []
+            dead_air_timestamps = []
 
         # ── Stage 5a: Highlight Clip Generation ───────────────────────────────
         current_stage = "highlight_generation"
@@ -153,6 +187,8 @@ def process_audio_task(self, job_id: str) -> dict:
             chapters=chapters,
             filler_timestamps=filler_timestamps,
             dead_air_timestamps=dead_air_timestamps,
+            tags=tags,
+            action_items=action_items,
         ))
         _run_async(update_job_status(job_id, "done"))
 
