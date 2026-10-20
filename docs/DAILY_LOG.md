@@ -19,3 +19,4 @@
 - **2026-10-17**: feat(schemas): add PipelineOptions schema with model and stage toggles
 - **2026-10-18**: feat(transcription): implement module-level Whisper model cache per size
 - **2026-10-19**: feat(worker): dispatch custom pipeline options and support stage toggling
+- **2026-10-20**: feat(api): add PUT /jobs/{id}/action-items/{idx} endpoint for completion status
