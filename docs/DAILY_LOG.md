@@ -21,3 +21,4 @@
 - **2026-10-19**: feat(worker): dispatch custom pipeline options and support stage toggling
 - **2026-10-20**: feat(api): add PUT /jobs/{id}/action-items/{idx} endpoint for completion status
 - **2026-10-21**: feat(frontend): implement optimistic action item checkboxes in studio player
+- **2026-10-22**: feat(api): add PUT /jobs/{id}/title endpoint for inline title updates
