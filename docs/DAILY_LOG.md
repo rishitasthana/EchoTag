@@ -22,3 +22,4 @@
 - **2026-10-20**: feat(api): add PUT /jobs/{id}/action-items/{idx} endpoint for completion status
 - **2026-10-21**: feat(frontend): implement optimistic action item checkboxes in studio player
 - **2026-10-22**: feat(api): add PUT /jobs/{id}/title endpoint for inline title updates
+- **2026-10-23**: feat(frontend): add inline editable title in player header
