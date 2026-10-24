@@ -179,3 +179,62 @@ def summarize(text: str) -> dict[str, str]:
     summary = _generate_summary(text)
     title = _generate_title(summary)
     return {"title": title, "summary": summary}
+
+
+_TOPIC_TAXONOMY = [
+    ("Artificial Intelligence", ["ai", "artificial intelligence", "deep learning", "machine learning", "neural", "llm", "gpt"]),
+    ("Engineering", ["engineering", "architecture", "code", "implementation", "software", "infrastructure", "devops"]),
+    ("Product", ["product", "feature", "roadmap", "user", "ux", "customer", "launch"]),
+    ("Research", ["research", "paper", "experiment", "study", "dataset", "accuracy", "benchmark"]),
+    ("Systems", ["distributed", "system", "concurrency", "database", "cache", "server", "cluster", "latency"]),
+    ("Leadership", ["team", "leadership", "management", "strategy", "hiring", "execution"]),
+    ("Audio Intelligence", ["audio", "speech", "whisper", "sound", "acoustic", "transcription", "voice"]),
+    ("Algorithms", ["algorithm", "complexity", "optimization", "sorting", "graph", "tree", "matrix"]),
+    ("Design", ["design", "ui", "interface", "component", "visual", "layout"]),
+    ("Security", ["security", "auth", "token", "encryption", "privacy", "vulnerability"]),
+]
+
+
+def extract_tags(text: str, top_k: int = 4) -> list[str]:
+    """
+    Extract 3-5 top AI Smart Tags from recording text.
+    Combines domain ontology matching with keyword frequency analysis.
+    """
+    if not text.strip():
+        return ["AI Smart Tags", "Podcasts"]
+
+    lower = text.lower()
+    matched_tags: list[str] = []
+
+    for category, keywords in _TOPIC_TAXONOMY:
+        for kw in keywords:
+            pattern = rf"\b{re.escape(kw)}\b"
+            if re.search(pattern, lower):
+                matched_tags.append(category)
+                break
+
+    # If fewer than 3 matched from taxonomy, extract significant capitalized or frequent terms
+    if len(matched_tags) < 3:
+        stop_words = {
+            "the", "and", "that", "this", "with", "from", "have", "they", "will", "what",
+            "there", "when", "make", "about", "which", "would", "their", "could", "also",
+            "into", "more", "then", "some", "them", "these", "time", "been", "only", "well",
+            "like", "just", "know", "think", "going", "really", "right", "yeah", "okay",
+        }
+        words = re.findall(r"\b[A-Za-z]{4,}\b", text)
+        freq: dict[str, int] = {}
+        for w in words:
+            wl = w.lower()
+            if wl not in stop_words:
+                cap = w.capitalize()
+                freq[cap] = freq.get(cap, 0) + 1
+        sorted_words = sorted(freq.items(), key=lambda x: x[1], reverse=True)
+        for w, _ in sorted_words:
+            if w not in matched_tags and len(matched_tags) < top_k:
+                matched_tags.append(w)
+
+    if not matched_tags:
+        matched_tags = ["AI Smart Tags", "Audio Intelligence"]
+
+    return matched_tags[:top_k]
+
