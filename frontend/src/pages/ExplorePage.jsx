@@ -9,11 +9,12 @@ import { formatDuration } from '../utils/formatters'
 
 const TOPICS = [
   'All Topics',
-  'Machine Learning',
+  'Artificial Intelligence',
+  'Engineering',
+  'Product',
+  'Research',
+  'Systems',
   'Leadership',
-  'System Architecture',
-  'Finance & Pitch',
-  'Cognitive Science',
 ]
 
 const SPANS = [
@@ -82,9 +83,13 @@ export default function ExplorePage() {
 
       // Topic filter
       if (selectedTopic !== 'All Topics') {
-        const cat = item.category?.toLowerCase() || ''
         const top = selectedTopic.toLowerCase()
-        if (!cat.includes(top.slice(0, 4)) && !item.title.toLowerCase().includes(top.slice(0, 4))) {
+        const tags = item.tags || []
+        const hasTag = tags.some((t) => t.toLowerCase().includes(top))
+        const cat = (item.category || '').toLowerCase()
+        const titleMatch = (item.title || '').toLowerCase().includes(top)
+        const subMatch = (item.subtitle || '').toLowerCase().includes(top)
+        if (!hasTag && !cat.includes(top) && !titleMatch && !subMatch) {
           return false
         }
       }
@@ -101,6 +106,55 @@ export default function ExplorePage() {
       return true
     })
   }, [searchQuery, selectedTopic, selectedSpan])
+
+  const filteredUserJobs = useMemo(() => {
+    return userJobs.filter((job) => {
+      if (job.status !== 'done') return false
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase()
+        const titleMatch = (job.title || '').toLowerCase().includes(q)
+        const fnMatch = (job.filename || '').toLowerCase().includes(q)
+        if (!titleMatch && !fnMatch) return false
+      }
+      if (selectedTopic !== 'All Topics') {
+        const top = selectedTopic.toLowerCase()
+        const tags = job.tags || []
+        const hasTag = tags.some((t) => t.toLowerCase().includes(top))
+        const titleMatch = (job.title || '').toLowerCase().includes(top)
+        if (!hasTag && !titleMatch) return false
+      }
+      if (selectedSpan !== 'All') {
+        const spanObj = SPANS.find((s) => s.id === selectedSpan)
+        if (spanObj) {
+          if (spanObj.min && (job.duration || 0) < spanObj.min) return false
+          if (spanObj.max && (job.duration || 0) > spanObj.max) return false
+        }
+      }
+      return true
+    })
+  }, [userJobs, searchQuery, selectedTopic, selectedSpan])
+
+  const getTopicCount = (t) => {
+    if (t === 'All Topics') {
+      return FEATURED_EXPLORE_ITEMS.length + userJobs.filter((j) => j.status === 'done').length
+    }
+    const top = t.toLowerCase()
+    const demoCount = FEATURED_EXPLORE_ITEMS.filter((item) => {
+      const tags = item.tags || []
+      const hasTag = tags.some((tag) => tag.toLowerCase().includes(top))
+      const cat = (item.category || '').toLowerCase()
+      const titleMatch = (item.title || '').toLowerCase().includes(top)
+      return hasTag || cat.includes(top) || titleMatch
+    }).length
+    const userCount = userJobs.filter((job) => {
+      if (job.status !== 'done') return false
+      const tags = job.tags || []
+      const hasTag = tags.some((tag) => tag.toLowerCase().includes(top))
+      const titleMatch = (job.title || '').toLowerCase().includes(top)
+      return hasTag || titleMatch
+    }).length
+    return demoCount + userCount
+  }
 
   return (
     <AppLayout subtitle="Explore">
@@ -221,41 +275,61 @@ export default function ExplorePage() {
           </div>
         )}
 
-        {/* ── Tag Filter Scroll Rail ─────────────────────────────── */}
+        {/* ── Tag Filter Scroll Rail with Dynamic Counts & Empty State ── */}
         <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 sm:-mx-6 sm:px-6">
-          {TOPICS.map((t) => (
-            <button
-              key={t}
-              onClick={() => {
-                setSelectedTopic(t)
-                showToast(`Filter: ${t}`)
-              }}
-              className={`px-4 py-1.5 rounded-full font-label-md text-label-md shrink-0 transition-all active:scale-95 flex items-center gap-1.5 ${
-                selectedTopic === t
-                  ? 'bg-primary text-on-primary font-bold shadow-[0_0_12px_rgba(214,186,255,0.35)]'
-                  : 'bg-surface-container-high text-on-surface hover:bg-surface-container-highest'
-              }`}
-            >
-              {t === 'Machine Learning' && <span className="w-1.5 h-1.5 rounded-full bg-secondary" />}
-              {t}
-            </button>
-          ))}
+          {TOPICS.map((t) => {
+            const count = getTopicCount(t)
+            const isDisabled = count === 0 && t !== 'All Topics'
+            const isSelected = selectedTopic === t
+
+            return (
+              <button
+                key={t}
+                disabled={isDisabled}
+                onClick={() => {
+                  if (isDisabled) return
+                  setSelectedTopic(t)
+                  showToast(`Filter: ${t}`)
+                }}
+                className={`px-3.5 py-1.5 rounded-full font-label-md text-label-md shrink-0 transition-all flex items-center gap-1.5 ${
+                  isDisabled
+                    ? 'bg-surface-container/40 text-on-surface-variant/40 border border-outline-variant/15 cursor-not-allowed opacity-45'
+                    : isSelected
+                    ? 'bg-primary text-on-primary font-bold shadow-[0_0_12px_rgba(214,186,255,0.35)] active:scale-95'
+                    : 'bg-surface-container-high text-on-surface hover:bg-surface-container-highest active:scale-95'
+                }`}
+                title={isDisabled ? `No recordings in ${t}` : `${t} (${count})`}
+              >
+                {t === 'Machine Learning' && <span className="w-1.5 h-1.5 rounded-full bg-secondary" />}
+                <span>{t}</span>
+                <span
+                  className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${
+                    isSelected
+                      ? 'bg-surface-container-lowest/30 text-on-primary font-bold'
+                      : isDisabled
+                      ? 'bg-transparent text-on-surface-variant/40'
+                      : 'bg-surface-container-highest text-on-surface-variant'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            )
+          })}
         </div>
 
         {/* ── User Uploads Section (if any completed) ─────────────── */}
-        {userJobs.filter((j) => j.status === 'done').length > 0 && (
+        {filteredUserJobs.length > 0 && (
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold flex items-center gap-2">
                 <span className="material-symbols-outlined text-secondary text-[20px]">mic</span>
-                Your Analyzed Recordings ({userJobs.filter((j) => j.status === 'done').length})
+                Your Analyzed Recordings ({filteredUserJobs.length})
               </h2>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {userJobs
-                .filter((j) => j.status === 'done')
-                .map((job) => (
+              {filteredUserJobs.map((job) => (
                   <div
                     key={job.job_id}
                     onClick={() => navigate(`/player/${job.job_id}`)}
@@ -329,7 +403,7 @@ export default function ExplorePage() {
                         {item.category || 'Audio'}
                       </span>
                       <span className="font-label-sm text-label-sm text-on-surface-variant">
-                        {item.speakers_count || 2} Speaker Turns
+                        {item.speakers_count || 2} speaker turns
                       </span>
                     </div>
 

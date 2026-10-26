@@ -25,3 +25,4 @@
 - **2026-10-23**: feat(frontend): add inline editable title in player header
 - **2026-10-24**: feat(summarization): implement domain-specific AI Smart Tag extraction
 - **2026-10-25**: feat(models): persist extracted AI tags and enrich job listings
+- **2026-10-26**: feat(frontend): wire smart tag filter rails on home and explore views
