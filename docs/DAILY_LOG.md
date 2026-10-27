@@ -26,3 +26,4 @@
 - **2026-10-24**: feat(summarization): implement domain-specific AI Smart Tag extraction
 - **2026-10-25**: feat(models): persist extracted AI tags and enrich job listings
 - **2026-10-26**: feat(frontend): wire smart tag filter rails on home and explore views
+- **2026-10-27**: feat(ui): add notification event inbox dropdown with real-time event listener
