@@ -22,9 +22,17 @@ import json
 import mimetypes
 import shutil
 import threading
-from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    UploadFile,
+    status,
+)
 from fastapi.responses import FileResponse, StreamingResponse
 from pipeline.qa_engine import ask_recording, search_all_recordings
 
@@ -41,7 +49,10 @@ from app.api.v1.schemas import (
     SemanticSearchResponse,
     SemanticSearchResult,
     StatusResponse,
+    UpdateActionItemRequest,
     UpdateChaptersRequest,
+    UpdateProgressRequest,
+    UpdateTitleRequest,
     UpdateTranscriptRequest,
     UploadResponse,
 )
@@ -49,12 +60,18 @@ from app.core.config import settings
 from app.core.database import get_database
 from app.core.storage import get_audio_path, save_remote_url, save_upload
 from app.models.job import (
+    _new_job_doc,
+    create_share_token,
     delete_job,
     find_job_by_hash,
     get_job,
+    get_job_by_share_token,
     list_jobs,
+    update_job_action_item,
+    update_job_progress,
     update_job_speakers,
     update_job_status,
+    update_job_title,
 )
 from app.worker.tasks import process_audio_task
 
@@ -87,6 +104,7 @@ def _dispatch_task(job_id: str) -> None:
 async def upload_audio(
     file: UploadFile = File(...),  # noqa: B008
     force: bool = Query(False),
+    options: str | None = Form(None),
     current_user: dict | None = Depends(get_current_user),  # noqa: B008
 ) -> UploadResponse:
     """
@@ -102,6 +120,14 @@ async def upload_audio(
                 status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
                 detail="Uploaded file does not appear to be an audio file.",
             )
+
+    # Parse options JSON if present
+    options_dict: dict = {}
+    if options:
+        try:
+            options_dict = json.loads(options)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            options_dict = {}
 
     # ── 2. Create job ID & Persist file ───────────────────────────────────────
     job_id = __import__("uuid").uuid4().__str__()
@@ -125,25 +151,15 @@ async def upload_audio(
     # ── 4. Insert job document ────────────────────────────────────────────────
     user_id = current_user.get("user_id") if current_user else None
     db = get_database()
-    await db["jobs"].insert_one({
-        "job_id": job_id,
-        "filename": file.filename or original_filename,
-        "original_path": original_filename,
-        "file_hash": file_hash,
-        "user_id": user_id,
-        "upload_time": datetime.now(UTC),
-        "status": "queued",
-        "failed_stage": None,
-        "error": None,
-        "transcript": [],
-        "chapters": [],
-        "filler_timestamps": [],
-        "dead_air_timestamps": [],
-        "highlight_clip_path": None,
-        "speaker_map": {},
-        "language": None,
-        "language_probability": None,
-    })
+    doc = _new_job_doc(
+        job_id,
+        file.filename or original_filename,
+        original_filename,
+        file_hash=file_hash,
+        user_id=user_id,
+        options=options_dict,
+    )
+    await db["jobs"].insert_one(doc)
 
     # ── 5. Dispatch task ──────────────────────────────────────────────────────
     _dispatch_task(job_id)
@@ -177,25 +193,16 @@ async def import_url_audio(
 
     user_id = current_user.get("user_id") if current_user else None
     db = get_database()
-    await db["jobs"].insert_one({
-        "job_id": job_id,
-        "filename": derived_title,
-        "original_path": original_filename,
-        "file_hash": file_hash,
-        "user_id": user_id,
-        "upload_time": datetime.now(UTC),
-        "status": "queued",
-        "failed_stage": None,
-        "error": None,
-        "transcript": [],
-        "chapters": [],
-        "filler_timestamps": [],
-        "dead_air_timestamps": [],
-        "highlight_clip_path": None,
-        "speaker_map": {},
-        "language": None,
-        "language_probability": None,
-    })
+    doc = _new_job_doc(
+        job_id,
+        derived_title,
+        original_filename,
+        file_hash=file_hash,
+        user_id=user_id,
+        options=payload.options or {},
+        title=derived_title,
+    )
+    await db["jobs"].insert_one(doc)
 
     _dispatch_task(job_id)
     return UploadResponse(job_id=job_id, message=f"Imported '{derived_title}' and queued for processing.")
@@ -290,6 +297,9 @@ async def get_recent_jobs(
     current_user: dict | None = Depends(get_current_user),  # noqa: B008
 ) -> JobListResponse:
     """Retrieve recent processing jobs with accurate titles, duration, and status."""
+    if not current_user and not all_users:
+        return JobListResponse(jobs=[])
+
     user_id = None if all_users else (current_user.get("user_id") if current_user else None)
     jobs = await list_jobs(user_id=user_id, limit=limit)
     return JobListResponse(jobs=jobs)
@@ -395,3 +405,119 @@ async def rename_speaker(job_id: str, payload: RenameSpeakerRequest):
     if not success:
         raise HTTPException(status_code=400, detail="Could not update speaker.")
     return {"status": "ok", "message": f"Renamed '{payload.old_speaker}' to '{payload.new_speaker}'"}
+
+
+@router.put("/jobs/{job_id}/progress")
+async def update_progress(
+    job_id: str,
+    payload: UpdateProgressRequest,
+    current_user: dict | None = Depends(get_current_user),  # noqa: B008
+):
+    """Save audio playback position for resume / continue listening."""
+    job = await get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found.")
+
+    if job.get("user_id") and current_user and job["user_id"] != current_user.get("user_id"):
+        raise HTTPException(status_code=403, detail="Forbidden: You do not own this recording.")
+
+    await update_job_progress(job_id, payload.position)
+    return {"status": "ok", "playback_position": payload.position}
+
+
+@router.put("/jobs/{job_id}/action-items/{idx}")
+async def update_action_item(
+    job_id: str,
+    idx: int,
+    payload: UpdateActionItemRequest,
+    current_user: dict | None = Depends(get_current_user),  # noqa: B008
+):
+    """Toggle action item completion state."""
+    job = await get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found.")
+
+    if job.get("user_id") and current_user and job["user_id"] != current_user.get("user_id"):
+        raise HTTPException(status_code=403, detail="Forbidden: You do not own this recording.")
+
+    updated_items = await update_job_action_item(job_id, idx, payload.done)
+    if updated_items is None:
+        raise HTTPException(status_code=404, detail="Action item could not be updated.")
+
+    return {"status": "ok", "action_items": updated_items}
+
+
+@router.put("/jobs/{job_id}/title")
+async def update_title(
+    job_id: str,
+    payload: UpdateTitleRequest,
+    current_user: dict | None = Depends(get_current_user),  # noqa: B008
+):
+    """Update title of a recording."""
+    trimmed = payload.title.strip()
+    if not trimmed:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Title cannot be empty.")
+
+    job = await get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found.")
+
+    if job.get("user_id") and current_user and job["user_id"] != current_user.get("user_id"):
+        raise HTTPException(status_code=403, detail="Forbidden: You do not own this recording.")
+
+    await update_job_title(job_id, trimmed)
+    return {"status": "ok", "title": trimmed}
+
+
+@router.post("/jobs/{job_id}/share")
+async def share_job(
+    job_id: str,
+    current_user: dict | None = Depends(get_current_user),  # noqa: B008
+):
+    """Generate or retrieve a public read-only share token."""
+    job = await get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found.")
+
+    if job.get("user_id") and current_user and job["user_id"] != current_user.get("user_id"):
+        raise HTTPException(status_code=403, detail="Forbidden: You do not own this recording.")
+
+    token = job.get("share_token")
+    if not token:
+        token = await create_share_token(job_id)
+
+    return {
+        "status": "ok",
+        "share_token": token,
+        "share_url": f"/shared/{token}",
+    }
+
+
+@router.get("/shared/{token}", response_model=JobResult)
+async def get_shared_recording(token: str) -> JobResult:
+    """Public read-only recording view."""
+    job = await get_job_by_share_token(token)
+    if not job:
+        raise HTTPException(status_code=404, detail="Shared recording link not found or expired.")
+    return JobResult(**job)
+
+
+@router.get("/shared/{token}/audio")
+async def stream_shared_audio(token: str):
+    """Public read-only audio stream for shared links."""
+    job = await get_job_by_share_token(token)
+    if not job:
+        raise HTTPException(status_code=404, detail="Shared recording link not found.")
+
+    audio_path = get_audio_path(job["job_id"], job["original_path"])
+    if not audio_path.exists():
+        raise HTTPException(status_code=404, detail="Audio file not found on server.")
+
+    media_type, _ = mimetypes.guess_type(str(audio_path))
+    return FileResponse(
+        path=str(audio_path),
+        media_type=media_type or "audio/mpeg",
+        filename=job["filename"],
+    )
+
+
