@@ -43,7 +43,7 @@ async def save_upload(file: UploadFile, job_id: str, max_bytes: int | None = Non
                 from fastapi import HTTPException, status
                 raise HTTPException(
                     status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                    detail="File exceeds the maximum upload size limit.",
+                    detail=f"File exceeds maximum allowed size limit of {settings.MAX_UPLOAD_SIZE_MB}MB (uploaded > {total_read // (1024 * 1024)}MB).",
                 )
             hasher.update(chunk)
             out_file.write(chunk)

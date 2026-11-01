@@ -31,3 +31,4 @@
 - **2026-10-29**: feat(api): implement secure public share tokens via POST /jobs/{id}/share
 - **2026-10-30**: feat(frontend): implement public read-only player route at /shared/:token
 - **2026-10-31**: test(pipeline): add test_phase2 verifying pipeline options, tags, and share links
+- **2026-11-01**: feat(core): enforce 500MB upload size limit in storage and nginx
