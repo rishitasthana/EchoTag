@@ -34,3 +34,4 @@
 - **2026-11-01**: feat(core): enforce 500MB upload size limit in storage and nginx
 - **2026-11-02**: feat(pipeline): enforce 2-hour duration limit with explicit AudioTooLongError
 - **2026-11-03**: feat(worker): record failed stage and duration limit error detail on job doc
+- **2026-11-04**: feat(transcription): add task=translate option support to Whisper ASR engine
