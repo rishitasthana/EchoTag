@@ -36,3 +36,4 @@
 - **2026-11-03**: feat(worker): record failed stage and duration limit error detail on job doc
 - **2026-11-04**: feat(transcription): add task=translate option support to Whisper ASR engine
 - **2026-11-05**: feat(frontend): add Translate to English toggle switch in pipeline configuration
+- **2026-11-06**: feat(frontend): add multiple file selection support to file input and dropzone
