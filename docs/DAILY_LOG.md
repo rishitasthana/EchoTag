@@ -37,3 +37,4 @@
 - **2026-11-04**: feat(transcription): add task=translate option support to Whisper ASR engine
 - **2026-11-05**: feat(frontend): add Translate to English toggle switch in pipeline configuration
 - **2026-11-06**: feat(frontend): add multiple file selection support to file input and dropzone
+- **2026-11-07**: feat(frontend): design multi-file batch upload queue state and item models
