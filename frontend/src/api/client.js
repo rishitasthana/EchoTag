@@ -14,9 +14,12 @@ api.interceptors.request.use((config) => {
   return config
 })
 
-export const uploadAudio = async (file, onUploadProgress) => {
+export const uploadAudio = async (file, options = null, onUploadProgress = null) => {
   const formData = new FormData()
   formData.append('file', file)
+  if (options) {
+    formData.append('options', JSON.stringify(options))
+  }
   const res = await api.post('/upload', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: 0, // unlimited timeout for file uploads
@@ -39,12 +42,34 @@ export const getAudioUrl = (jobId) => `/api/v1/audio/${jobId}`
 
 export const getExportUrl = (jobId, format) => `/api/v1/export/${jobId}/${format}`
 
-export const importUrlAudio = async (url, force = false) => {
-  const res = await api.post('/import-url', { url, force })
+export const importUrlAudio = async (url, options = null, force = false) => {
+  const res = await api.post('/import-url', { url, options, force })
   return res.data
 }
 
 export const getJobEventsUrl = (jobId) => `/api/v1/jobs/${jobId}/events`
+
+export const updateTitle = async (jobId, title) => {
+  const res = await api.put(`/jobs/${jobId}/title`, { title })
+  return res.data
+}
+
+export const updateActionItem = async (jobId, idx, done) => {
+  const res = await api.put(`/jobs/${jobId}/action-items/${idx}`, { done })
+  return res.data
+}
+
+export const shareJob = async (jobId) => {
+  const res = await api.post(`/jobs/${jobId}/share`)
+  return res.data
+}
+
+export const getSharedRecording = async (token) => {
+  const res = await api.get(`/shared/${token}`)
+  return res.data
+}
+
+export const getSharedAudioUrl = (token) => `/api/v1/shared/${token}/audio`
 
 export const updateChapters = async (jobId, chapters) => {
   const res = await api.put(`/chapters/${jobId}`, { chapters })
@@ -97,6 +122,16 @@ export const loginUser = async (email, password) => {
 
 export const signupUser = async (name, email, password) => {
   const res = await api.post('/auth/signup', { name, email, password })
+  return res.data
+}
+
+export const updateProgress = async (jobId, position) => {
+  const res = await api.put(`/jobs/${jobId}/progress`, { position })
+  return res.data
+}
+
+export const updateProfile = async (name) => {
+  const res = await api.put('/auth/me', { name })
   return res.data
 }
 
