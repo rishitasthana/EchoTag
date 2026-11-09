@@ -39,3 +39,4 @@
 - **2026-11-06**: feat(frontend): add multiple file selection support to file input and dropzone
 - **2026-11-07**: feat(frontend): design multi-file batch upload queue state and item models
 - **2026-11-08**: feat(frontend): implement chunked upload progress tracking via Axios onUploadProgress
+- **2026-11-09**: feat(frontend): implement concurrency limiter for parallel queue uploads
