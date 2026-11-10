@@ -40,3 +40,4 @@
 - **2026-11-07**: feat(frontend): design multi-file batch upload queue state and item models
 - **2026-11-08**: feat(frontend): implement chunked upload progress tracking via Axios onUploadProgress
 - **2026-11-09**: feat(frontend): implement concurrency limiter for parallel queue uploads
+- **2026-11-10**: feat(frontend): wire per-job SSE pipeline progress tracking in upload queue
