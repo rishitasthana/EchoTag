@@ -42,3 +42,4 @@
 - **2026-11-09**: feat(frontend): implement concurrency limiter for parallel queue uploads
 - **2026-11-10**: feat(frontend): wire per-job SSE pipeline progress tracking in upload queue
 - **2026-11-11**: feat(frontend): add queue status badges, progress bars, and Open Player buttons
+- **2026-11-12**: feat(frontend): add error callouts with server detail and retry on failed queue items
