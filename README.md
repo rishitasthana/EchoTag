@@ -1,13 +1,13 @@
-# EchoTag 🎙
+# EchoTag 
 
 **Intelligent audio chapter navigator.** Upload a podcast, lecture, or meeting recording and get:
 
-- ✅ Word/sentence-level timestamped transcript
-- ✅ Semantically coherent auto-chapters (topic-shift detection via sentence embeddings)
-- ✅ AI-generated title and summary per chapter  
-- ✅ Filler word markers (um, uh, like, you know…)
-- ✅ Dead air detection
-- ✅ Interactive player with karaoke-style transcript sync and clickable chapter sidebar
+-  Word/sentence-level timestamped transcript
+-  Semantically coherent auto-chapters (topic-shift detection via sentence embeddings)
+-  AI-generated title and summary per chapter  
+- Filler word markers (um, uh, like, you know…)
+- Dead air detection
+- Interactive player with karaoke-style transcript sync and clickable chapter sidebar
 
 ---
 
