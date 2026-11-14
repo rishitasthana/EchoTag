@@ -20,6 +20,9 @@ env/
 
 # ── Audio uploads (grow unbounded — see README for cleanup strategy) ────────────
 backend/uploads/
+*.wav
+*.mp3
+*.m4a
 
 # ── ML model caches ────────────────────────────────────────────────────────────
 # faster-whisper and HuggingFace cache large model files.
