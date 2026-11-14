@@ -44,3 +44,4 @@
 - **2026-11-11**: feat(frontend): add queue status badges, progress bars, and Open Player buttons
 - **2026-11-12**: feat(frontend): add error callouts with server detail and retry on failed queue items
 - **2026-11-13**: test(upload): add test_phase3 testing 500MB guard, 2-hour cap, and queue isolation
+- **2026-11-14**: docs(architecture): document TextTiling semantic depth scoring and chapter boundaries
