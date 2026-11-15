@@ -100,5 +100,5 @@ def generate_highlight_clip(
     )
 
     print(f"[highlight_clip] Generated {clip_duration:.1f}s highlight from "
-          f"chapter '{best.get('title', 'Untitled')}' → {output_filename}")
+          f"chapter '{best.get('title', 'Untitled')}' -> {output_filename}")
     return output_filename

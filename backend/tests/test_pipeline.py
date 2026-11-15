@@ -144,16 +144,17 @@ class TestSummarization:
     def test_empty_text_returns_untitled(self):
         from pipeline.summarization import summarize
         # Mock the model to avoid loading it
-        with patch("pipeline.summarization._get_summarizer"):
+        with patch("pipeline.summarization._get_model"):
             result = summarize("")
             assert result["title"] == "Untitled Section"
             assert result["summary"] == ""
 
     def test_generate_title_short_summary(self):
         from pipeline.summarization import _generate_title
-        title = _generate_title("Deep learning transforms NLP.")
-        assert len(title) > 0
-        assert len(title.split()) <= 10
+        with patch("pipeline.summarization._run_model", return_value="Deep Learning NLP"):
+            title = _generate_title("Deep learning transforms NLP.")
+            assert len(title) > 0
+            assert len(title.split()) <= 10
 
 
 # ══════════════════════════════════════════════════════════════════════════════

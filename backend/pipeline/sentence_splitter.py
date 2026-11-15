@@ -120,5 +120,5 @@ def split_into_sentences(segments: list[dict]) -> list[dict]:
             all_sentences.extend(interpolated)
 
     result = _merge_short(all_sentences)
-    print(f"[sentence_splitter] {len(segments)} Whisper segments → {len(result)} sentences.")
+    print(f"[sentence_splitter] {len(segments)} Whisper segments -> {len(result)} sentences.")
     return result

@@ -25,52 +25,76 @@ from __future__ import annotations
 
 import re
 
-from transformers import pipeline as hf_pipeline
+import torch
+from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
 
-# ── Module-level singleton ────────────────────────────────────────────────────
-_summarizer = None
+# ── Module-level singletons ───────────────────────────────────────────────────
+_MODEL_NAME = "sshleifer/distilbart-cnn-12-6"
+_tokenizer = None
+_model = None
 
 
-def _get_summarizer():
-    global _summarizer
-    if _summarizer is None:
+def _get_model():
+    global _tokenizer, _model
+    if _model is None:
         print("[summarization] Loading distilbart-cnn-12-6 …")
-        _summarizer = hf_pipeline(
-            "summarization",
-            model="sshleifer/distilbart-cnn-12-6",
-            device=-1,  # -1 = CPU
-        )
+        _tokenizer = AutoTokenizer.from_pretrained(_MODEL_NAME)
+        _model = AutoModelForSeq2SeqLM.from_pretrained(_MODEL_NAME)
+        _model.eval()
         print("[summarization] Model loaded.")
-    return _summarizer
+    return _tokenizer, _model
+
+
+def _run_model(text: str, max_new_tokens: int = 120, min_new_tokens: int = 10) -> str:
+    """Tokenize, generate, and decode a summary string."""
+    tokenizer, model = _get_model()
+    inputs = tokenizer(
+        text,
+        return_tensors="pt",
+        max_length=1024,
+        truncation=True,
+    )
+    with torch.no_grad():
+        ids = model.generate(
+            **inputs,
+            max_new_tokens=max_new_tokens,
+            min_new_tokens=min_new_tokens,
+            num_beams=4,
+            early_stopping=True,
+        )
+    return tokenizer.decode(ids[0], skip_special_tokens=True).strip()
 
 
 # ── Internal functions (swappable independently) ───────────────────────────────
 
+def _extractive_fallback_summary(text: str) -> str:
+    """Intelligent extractive fallback if HF transformer model fails or is offline."""
+    sentences = re.split(r'(?<=[.!?])\s+', text.strip())
+    if not sentences:
+        return text[:200]
+    summary = " ".join(sentences[:2]).strip()
+    if len(summary) > 300:
+        summary = summary[:297] + "..."
+    return summary
+
+
 def _generate_summary(text: str) -> str:
     """
     Generate a 1-2 sentence abstractive summary of the chapter text.
-    Uses distilbart-cnn-12-6.
+    Uses distilbart-cnn-12-6 with fallback to extractive summary if model is unavailable.
     """
-    summarizer = _get_summarizer()
-
     # Truncate input to avoid exceeding the model's 1024-token limit.
-    # ~3 chars per token is a conservative estimate.
     max_chars = 3000
     if len(text) > max_chars:
         text = text[:max_chars]
 
-    # Minimum output length guards against the model producing trivially short
-    # summaries for very short chapters.
     min_len = min(30, max(10, len(text.split()) // 4))
 
-    result = summarizer(
-        text,
-        max_length=120,
-        min_length=min_len,
-        do_sample=False,
-        truncation=True,
-    )
-    return result[0]["summary_text"].strip()
+    try:
+        return _run_model(text, max_new_tokens=120, min_new_tokens=min_len)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[summarization] Transformer model unavailable ({exc}); using extractive summary fallback.")
+        return _extractive_fallback_summary(text)
 
 
 def _generate_title(summary: str) -> str:
@@ -89,15 +113,7 @@ def _generate_title(summary: str) -> str:
 
     # ── Strategy 1: Re-summarize with tight length to force a headline ────
     try:
-        summarizer = _get_summarizer()
-        result = summarizer(
-            summary,
-            max_length=20,
-            min_length=4,
-            do_sample=False,
-            truncation=True,
-        )
-        headline = result[0]["summary_text"].strip()
+        headline = _run_model(summary, max_new_tokens=20, min_new_tokens=4)
 
         # Clean up: remove trailing partial phrases
         headline = re.sub(r'\s+(and|or|but|the|a|an|in|of|to|is|are|was)\s*$',
