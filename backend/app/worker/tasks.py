@@ -19,7 +19,18 @@ Retry policy: transient errors (e.g. MongoDB connection drops, resource
 exhaustion) are retried up to 3 times with exponential backoff.
 """
 import asyncio
+import sys
 from pathlib import Path
+
+# Ensure the backend root (parent of 'pipeline/') is on sys.path so that
+# `import pipeline.*` works regardless of the cwd Celery is launched from.
+# Uses __file__ (absolute) so this is immune to CWD changes.
+_backend_root = Path(__file__).resolve().parents[2]  # .../backend/
+if str(_backend_root) not in sys.path:
+    sys.path.insert(0, str(_backend_root))
+
+# Absolute uploads root — avoids CWD-relative Path("uploads") ambiguity.
+_uploads_root = _backend_root / "uploads"
 
 from app.worker.celery_app import celery_app
 
@@ -64,7 +75,7 @@ def process_audio_task(self, job_id: str) -> dict:
         if job is None:
             raise ValueError(f"Job {job_id} not found in MongoDB.")
 
-        original_path = Path("uploads") / job_id / job["original_path"]
+        original_path = _uploads_root / job_id / job["original_path"]
 
         # ── Stage 0.5: Audio Normalisation ────────────────────────────────────
         _run_async(update_job_status(job_id, "transcribing"))  # first visible status

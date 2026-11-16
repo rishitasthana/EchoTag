@@ -42,27 +42,12 @@ async def upload_audio(file: UploadFile = File(...)) -> UploadResponse:  # noqa:
                 detail="Uploaded file does not appear to be an audio file.",
             )
 
-    # ── 2. File size guard (read-ahead check via Content-Length header) ────────
-    #    We do a precise check after saving in Stage 0.5 (normaliser),
-    #    but reject obviously oversized uploads early.
-    max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
-    # Read in chunks to avoid loading into memory all at once for large files
-    content = await file.read()
-    if len(content) > max_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"File exceeds the {settings.MAX_UPLOAD_SIZE_MB} MB upload limit.",
-        )
-    # Reset file pointer for save_upload
-    import io
-    file.file = io.BytesIO(content)
-
-    # ── 3. Create job (pre-save so we have a job_id for the storage path) ─────
-    # Placeholder path — updated after save
+    # ── 2. Create job ID ──────────────────────────────────────────────────────
     job_id = __import__("uuid").uuid4().__str__()
 
-    # ── 4. Persist file ────────────────────────────────────────────────────────
-    saved_path = await save_upload(file, job_id)
+    # ── 3. Persist file (streamed in 1MB chunks with size guard) ──────────────
+    max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+    saved_path = await save_upload(file, job_id, max_bytes=max_bytes)
     original_filename = saved_path.name   # e.g. "original.mp3"
 
     # ── 5. Insert job document ─────────────────────────────────────────────────
@@ -86,12 +71,23 @@ async def upload_audio(file: UploadFile = File(...)) -> UploadResponse:  # noqa:
     })
 
     # ── 6. Dispatch processing task ───────────────────────────────────────────
-    try:
-        process_audio_task.delay(job_id)
-    except Exception as exc:
-        print(f"[routes] Celery dispatch unavailable ({exc}), running task in background thread.")
+    def _dispatch_background():
         import threading
-        threading.Thread(target=process_audio_task, args=(job_id,), daemon=True).start()
+        def _run_in_thread():
+            try:
+                process_audio_task(job_id)
+            except Exception as thread_exc:  # noqa: BLE001
+                print(f"[routes] Background thread task failed: {thread_exc}")
+        threading.Thread(target=_run_in_thread, daemon=True).start()
+
+    try:
+        from app.worker.celery_app import celery_app
+        with celery_app.connection_for_write(timeout=1.0) as conn:
+            conn.connect()
+        process_audio_task.delay(job_id)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[routes] Celery unavailable ({exc}), running task in background thread.")
+        _dispatch_background()
 
     return UploadResponse(job_id=job_id)
 

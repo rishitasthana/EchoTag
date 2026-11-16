@@ -15,7 +15,7 @@ from app.core.config import settings
 
 def _job_dir(job_id: str) -> Path:
     """Return (and create) the per-job storage directory."""
-    d = settings.UPLOAD_DIR / job_id
+    d = (settings.UPLOAD_DIR / job_id).resolve()
     d.mkdir(parents=True, exist_ok=True)
     return d
 

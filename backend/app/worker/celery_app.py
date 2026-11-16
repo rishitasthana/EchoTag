@@ -15,6 +15,15 @@ Start the worker:
 Start the beat scheduler (for periodic cleanup):
   celery -A app.worker.celery_app beat --loglevel=info
 """
+import sys
+from pathlib import Path
+
+# Ensure the backend root is on sys.path so `import pipeline.*` always works,
+# regardless of the directory Celery is launched from.
+_backend_root = Path(__file__).resolve().parents[2]  # .../backend/
+if str(_backend_root) not in sys.path:
+    sys.path.insert(0, str(_backend_root))
+
 from celery import Celery
 from celery.schedules import crontab
 

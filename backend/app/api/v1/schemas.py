@@ -46,6 +46,7 @@ class JobResult(BaseModel):
     transcript: list[TranscriptSegment] = []
     chapters: list[Chapter] = []
     filler_timestamps: list[float] = []
+    dead_air_timestamps: list[DeadAirSpan] = []
     highlight_clip_path: str | None = None
 
 
