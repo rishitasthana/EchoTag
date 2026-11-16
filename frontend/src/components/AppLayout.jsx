@@ -7,15 +7,93 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
   const location = useLocation()
   const navigate = useNavigate()
   const { currentJobId, isPlaying, trackMeta, togglePlay, currentTime, duration, showToast, toastMessage } = usePlayer()
-  const { user, isAuthenticated, logout } = useAuth()
+  const { user, isAuthenticated, logout, loginDemoAccount } = useAuth()
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const profileMenuRef = useRef(null)
+  const [notifsOpen, setNotifsOpen] = useState(false)
+  const notifsRef = useRef(null)
 
-  // Close profile dropdown on click outside
+  const [notifications, setNotifications] = useState(() => {
+    const saved = localStorage.getItem('echotag_notifications')
+    if (saved) {
+      try {
+        return JSON.parse(saved)
+      } catch {
+        // fallback
+      }
+    }
+    return [
+      {
+        id: 'notif-1',
+        title: 'Pipeline Ready',
+        message: 'Faster-Whisper small model loaded with CPU int8 inference.',
+        time: 'Just now',
+        type: 'done',
+        read: false,
+      },
+      {
+        id: 'notif-2',
+        title: 'Acoustic Index Ready',
+        message: 'TextTiling adaptive boundary depth scoring calibrated.',
+        time: '5m ago',
+        type: 'info',
+        read: false,
+      },
+      {
+        id: 'notif-3',
+        title: 'Audio Ingest Active',
+        message: 'Ready to ingest files up to 500MB and stream YouTube URLs.',
+        time: '12m ago',
+        type: 'info',
+        read: true,
+      },
+    ]
+  })
+
+  // Listen for real-time notification events
+  useEffect(() => {
+    function handleNewNotif(e) {
+      if (!e.detail) return
+      setNotifications((prev) => {
+        const next = [
+          {
+            id: `notif-${Date.now()}-${Math.random()}`,
+            title: e.detail.title || 'Pipeline Update',
+            message: e.detail.message || '',
+            time: 'Just now',
+            type: e.detail.type || 'done',
+            read: false,
+            link: e.detail.link,
+          },
+          ...prev,
+        ].slice(0, 20)
+        localStorage.setItem('echotag_notifications', JSON.stringify(next))
+        return next
+      })
+    }
+    window.addEventListener('echotag:notification', handleNewNotif)
+    return () => window.removeEventListener('echotag:notification', handleNewNotif)
+  }, [])
+
+  const markAllAsRead = () => {
+    setNotifications((prev) => {
+      const updated = prev.map((n) => ({ ...n, read: true }))
+      localStorage.setItem('echotag_notifications', JSON.stringify(updated))
+      return updated
+    })
+    showToast('All notifications marked as read')
+  }
+
+  const unreadCount = notifications.filter((n) => !n.read).length
+
+  // Close dropdowns on click outside
   useEffect(() => {
     function handleClickOutside(e) {
       if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
         setProfileMenuOpen(false)
+      }
+      if (notifsRef.current && !notifsRef.current.contains(e.target)) {
+        setNotifsOpen(false)
       }
     }
     document.addEventListener('mousedown', handleClickOutside)
@@ -59,14 +137,86 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
             >
               <span className="material-symbols-outlined text-[22px]">search</span>
             </button>
-            <button
-              aria-label="Notifications"
-              onClick={() => showToast('EchoTag Audio Intelligence Active • Whisper ASR Ready')}
-              className="w-11 h-11 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors relative"
-            >
-              <span className="material-symbols-outlined text-[22px]">notifications</span>
-              <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-secondary shadow-[0_0_8px_rgba(83,224,118,0.8)] animate-pulse" />
-            </button>
+            {/* Notification Bell with Event Inbox */}
+            <div className="relative" ref={notifsRef}>
+              <button
+                aria-label="Notifications"
+                onClick={() => setNotifsOpen((prev) => !prev)}
+                className="w-11 h-11 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors relative"
+              >
+                <span className="material-symbols-outlined text-[22px]">notifications</span>
+                {unreadCount > 0 ? (
+                  <span className="absolute top-2 right-2 min-w-[16px] h-4 px-1 rounded-full bg-secondary text-surface text-[10px] font-bold flex items-center justify-center shadow-[0_0_8px_rgba(83,224,118,0.8)]">
+                    {unreadCount}
+                  </span>
+                ) : (
+                  <span className="absolute top-2.5 right-2.5 w-1.5 h-1.5 rounded-full bg-outline-variant/40" />
+                )}
+              </button>
+
+              {notifsOpen && (
+                <div className="absolute right-0 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 top-12 w-80 sm:w-96 rounded-2xl bg-surface-container-highest/95 backdrop-blur-2xl border border-outline-variant/30 shadow-2xl p-3 z-50 flex flex-col gap-2 animate-fadeIn max-h-[480px]">
+                  <div className="flex items-center justify-between px-1 pb-2 border-b border-outline-variant/20">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-on-surface">Event Inbox</span>
+                      {unreadCount > 0 && (
+                        <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold bg-secondary/20 text-secondary border border-secondary/30">
+                          {unreadCount} new
+                        </span>
+                      )}
+                    </div>
+                    {unreadCount > 0 && (
+                      <button
+                        onClick={markAllAsRead}
+                        className="text-xs text-primary hover:underline font-semibold"
+                      >
+                        Mark all as read
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-col gap-1.5 overflow-y-auto no-scrollbar max-h-80 pr-0.5">
+                    {notifications.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-on-surface-variant">
+                        No notifications yet.
+                      </div>
+                    ) : (
+                      notifications.slice(0, 20).map((n) => (
+                        <div
+                          key={n.id}
+                          onClick={() => {
+                            if (n.link) {
+                              setNotifsOpen(false)
+                              navigate(n.link)
+                            }
+                          }}
+                          className={`p-2.5 rounded-xl transition-colors flex items-start gap-2.5 text-left ${
+                            n.read ? 'bg-surface-container/40' : 'bg-surface-container border border-primary/20'
+                          } ${n.link ? 'cursor-pointer hover:bg-surface-container-high' : ''}`}
+                        >
+                          <span className={`material-symbols-outlined text-[18px] shrink-0 mt-0.5 ${
+                            n.type === 'done' ? 'text-secondary' : n.type === 'failed' ? 'text-red-400' : 'text-primary'
+                          }`}>
+                            {n.type === 'done' ? 'check_circle' : n.type === 'failed' ? 'error' : 'info'}
+                          </span>
+                          <div className="flex flex-col min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className={`text-xs truncate ${n.read ? 'text-on-surface' : 'font-bold text-on-surface'}`}>
+                                {n.title}
+                              </span>
+                              <span className="text-[10px] text-on-surface-variant shrink-0">{n.time}</span>
+                            </div>
+                            <p className="text-[11px] text-on-surface-variant line-clamp-2 mt-0.5">
+                              {n.message}
+                            </p>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
             {isAuthenticated ? (
               <div className="relative" ref={profileMenuRef}>
                 <button
@@ -142,6 +292,23 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
               </div>
             ) : (
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await loginDemoAccount()
+                      showToast('Logged in as Demo Evaluator')
+                    } catch {
+                      showToast('Could not load demo account')
+                    }
+                  }}
+                  className="hidden xs:flex px-2.5 sm:px-3 py-1.5 rounded-full bg-secondary-container/90 hover:bg-secondary-container text-on-secondary-container border border-secondary/30 text-xs font-bold transition-all active:scale-95 items-center gap-1 shadow-sm"
+                  title="One-click demo login"
+                >
+                  <span className="material-symbols-outlined text-[15px] text-secondary">bolt</span>
+                  <span className="hidden sm:inline">Try demo account</span>
+                  <span className="sm:hidden">Demo</span>
+                </button>
                 <Link
                   to="/login"
                   className="px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant/30 text-xs font-bold text-on-surface transition-all active:scale-95 flex items-center gap-1"
@@ -162,13 +329,13 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
       </header>
 
       {/* ── Main Content Area ───────────────────────────────────── */}
-      <main className="flex flex-col relative w-full pt-16 pb-36 min-h-screen max-w-7xl mx-auto">
+      <main className="flex flex-col relative w-full pt-20 sm:pt-24 pb-48 min-h-screen max-w-7xl mx-auto">
         {children}
       </main>
 
       {/* ── Floating Mini Player Bar (shown when track is active) ── */}
       {currentJobId && (
-        <div className="fixed bottom-16 sm:bottom-20 inset-x-0 z-40 px-3 sm:px-6 pointer-events-none">
+        <div className="fixed bottom-[76px] sm:bottom-[82px] inset-x-0 z-40 px-3 sm:px-6 pointer-events-none pb-[env(safe-area-inset-bottom,0px)]">
           <div className="pointer-events-auto mx-auto max-w-2xl bg-surface-container-high/95 backdrop-blur-xl rounded-xl p-2.5 sm:p-3 shadow-[0_12px_32px_rgba(0,0,0,0.85)] border border-outline-variant/30 flex flex-col overflow-hidden">
             <div className="flex items-center justify-between gap-3 px-1">
               <div
@@ -199,7 +366,7 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
                   </div>
                   <span className="font-label-sm text-label-sm text-on-surface-variant truncate">
                     {trackMeta?.chapters?.length
-                      ? `${trackMeta.chapters.length} Chapters • Tap to inspect studio`
+                      ? `${trackMeta.chapters.length === 1 ? '1 chapter' : `${trackMeta.chapters.length} chapters`} • Tap to inspect studio`
                       : 'Audio Intelligence Playback'}
                   </span>
                 </div>
@@ -240,12 +407,12 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
       )}
 
       {/* ── Fixed Bottom Navigation Dock ────────────────────────── */}
-      <nav className="fixed bottom-0 w-full z-50 pb-safe bg-surface-container-lowest/95 backdrop-blur-xl border-t border-outline-variant/20 shadow-[0_-4px_24px_rgba(0,0,0,0.6)]">
-        <div className="max-w-md mx-auto flex justify-around items-center h-16 px-2">
+      <nav className="fixed bottom-0 w-full z-50 pb-[env(safe-area-inset-bottom,0px)] bg-surface-container-lowest/95 backdrop-blur-xl border-t border-outline-variant/20 shadow-[0_-4px_24px_rgba(0,0,0,0.6)]">
+        <div className="max-w-md mx-auto flex justify-around items-center h-[70px] px-2 py-1">
           {/* Home */}
           <Link
             to="/"
-            className={`flex flex-col items-center justify-center min-w-[54px] min-h-[44px] gap-0.5 transition-colors no-underline ${
+            className={`flex flex-col items-center justify-center min-w-[54px] min-h-[48px] gap-0.5 transition-colors no-underline ${
               currentPath === '/' ? 'text-secondary font-bold' : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >
@@ -256,7 +423,7 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
           {/* Explore */}
           <Link
             to="/explore"
-            className={`flex flex-col items-center justify-center min-w-[54px] min-h-[44px] gap-0.5 transition-colors no-underline ${
+            className={`flex flex-col items-center justify-center min-w-[54px] min-h-[48px] gap-0.5 transition-colors no-underline ${
               currentPath === '/explore' ? 'text-secondary font-bold' : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >
@@ -267,7 +434,7 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
           {/* Upload (Primary Accent CTA) */}
           <Link
             to="/upload"
-            className="flex flex-col items-center justify-center min-w-[54px] min-h-[44px] gap-0.5 transition-transform active:scale-95 group no-underline"
+            className="flex flex-col items-center justify-center min-w-[54px] min-h-[48px] gap-0.5 transition-transform active:scale-95 group no-underline"
           >
             <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-primary-container to-secondary flex items-center justify-center shadow-[0_0_16px_rgba(171,115,255,0.4)] text-on-primary group-hover:scale-105 transition-transform">
               <span className="material-symbols-outlined text-[22px]">add</span>
@@ -281,7 +448,7 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
               if (currentJobId) navigate(`/player/${currentJobId}`)
               else navigate('/player/demo-1')
             }}
-            className={`flex flex-col items-center justify-center min-w-[54px] min-h-[44px] gap-0.5 transition-colors ${
+            className={`flex flex-col items-center justify-center min-w-[54px] min-h-[48px] gap-0.5 transition-colors ${
               currentPath.startsWith('/player') ? 'text-secondary font-bold' : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >

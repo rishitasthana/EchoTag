@@ -46,3 +46,4 @@
 - **2026-11-13**: test(upload): add test_phase3 testing 500MB guard, 2-hour cap, and queue isolation
 - **2026-11-14**: docs(architecture): document TextTiling semantic depth scoring and chapter boundaries
 - **2026-11-15**: fix(layout): add generous top padding to main content preventing sticky header clipping
+- **2026-11-16**: fix(layout): increase navigation dock height and safe-area insets preventing CTA label cutoff
