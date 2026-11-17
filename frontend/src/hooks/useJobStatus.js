@@ -14,7 +14,8 @@ export function useJobStatus(jobId) {
   const [status, setStatus] = useState(null)
   const [error, setError] = useState(null)
   const [results, setResults] = useState(null)
-  const [isLoading, setIsLoading] = useState(false)
+  // Start as true when we have a jobId so PlayerPage shows spinner until first poll completes
+  const [isLoading, setIsLoading] = useState(!!jobId)
   const intervalRef = useRef(null)
 
   const stopPolling = useCallback(() => {
@@ -41,16 +42,24 @@ export function useJobStatus(jobId) {
           } finally {
             setIsLoading(false)
           }
+        } else {
+          // failed — clear loading
+          setIsLoading(false)
         }
+      } else {
+        // Still processing — clear the initial loading spinner (StatusPoller handles display)
+        setIsLoading(false)
       }
     } catch (err) {
       console.error('[useJobStatus] poll error:', err)
+      setIsLoading(false)
     }
   }, [jobId, stopPolling])
 
   useEffect(() => {
     if (!jobId) return
-    poll() // immediate first poll
+    setIsLoading(true)
+    poll()
     intervalRef.current = setInterval(poll, POLL_INTERVAL_MS)
     return () => stopPolling()
   }, [jobId, poll, stopPolling])

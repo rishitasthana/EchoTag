@@ -1,6 +1,5 @@
-import React, { useRef, useEffect, useMemo } from 'react'
+import React, { useRef, useEffect, useMemo, useState } from 'react'
 
-const FILLER_REGEX = /\b(um+|uh+|uh-huh|hmm+|hm+|like|you\s+know|basically|literally|honestly|right)\b/gi
 
 /**
  * Renders the transcript with:
@@ -9,9 +8,12 @@ const FILLER_REGEX = /\b(um+|uh+|uh-huh|hmm+|hm+|like|you\s+know|basically|liter
  * - Filler words highlighted inline in a distinct colour
  * - Click on sentence to seek
  */
-export default function TranscriptPanel({ transcript = [], currentTime, fillerTimestamps = [], onSeek }) {
+export default function TranscriptPanel({ transcript = [], currentTime, _fillerTimestamps = [], onSeek }) {
   const [searchQuery, setSearchQuery] = useState('')
-  const activeIdx = transcript.findLastIndex?.(seg => seg.start <= currentTime) ?? -1
+  const activeIdx = useMemo(
+    () => transcript.findLastIndex?.(seg => seg.start <= currentTime) ?? -1,
+    [transcript, currentTime]
+  )
   const panelRef = useRef(null)
   const itemRefs = useRef([])
 
@@ -38,8 +40,10 @@ export default function TranscriptPanel({ transcript = [], currentTime, fillerTi
     const q = searchQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const regex = new RegExp(`(${q})`, 'gi')
     const parts = text.split(regex)
+    // Use a fresh (non-global) test regex to avoid stateful lastIndex bug
+    const testRegex = new RegExp(`^(${q})$`, 'i')
     return parts.map((part, i) =>
-      regex.test(part)
+      testRegex.test(part)
         ? <mark key={i} style={{
             background: 'rgba(245, 158, 11, 0.35)',
             color: '#fbbf24',
@@ -50,9 +54,13 @@ export default function TranscriptPanel({ transcript = [], currentTime, fillerTi
   }
 
   function highlightFillers(text) {
-    const parts = text.split(FILLER_REGEX)
+    // Use a non-global regex for split to avoid capturing group issues, then
+    // re-test each part with a fresh non-global regex to avoid lastIndex state bug.
+    const splitRegex = /\b(um+|uh+|uh-huh|hmm+|hm+|like|you\s+know|basically|literally|honestly|right)\b/gi
+    const testRegex = /^(um+|uh+|uh-huh|hmm+|hm+|like|you\s+know|basically|literally|honestly|right)$/i
+    const parts = text.split(splitRegex)
     return parts.map((part, i) =>
-      FILLER_REGEX.test(part)
+      testRegex.test(part)
         ? <mark key={i} style={{
             background: 'rgba(168,85,247,0.2)',
             color: 'var(--filler-color)',

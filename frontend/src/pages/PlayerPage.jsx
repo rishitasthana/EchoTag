@@ -9,7 +9,7 @@ import TranscriptPanel from '../components/TranscriptPanel'
 export default function PlayerPage() {
   const { jobId } = useParams()
   const navigate = useNavigate()
-  const { results, isLoading } = useJobStatus(jobId)
+  const { results, isLoading, status, error } = useJobStatus(jobId)
   const [currentTime, setCurrentTime] = useState(0)
   const [seekTo, setSeekTo] = useState(null)
   const [localChapters, setLocalChapters] = useState(null)
@@ -22,7 +22,10 @@ export default function PlayerPage() {
     setSeekTo(startTime + 0.001)
   }, [])
 
-  const chapters = localChapters || results?.chapters || []
+  const chapters = useMemo(
+    () => localChapters || results?.chapters || [],
+    [localChapters, results?.chapters]
+  )
 
   const handleChapterUpdate = useCallback(async (idx, newTitle) => {
     const updated = chapters.map((ch, i) => i === idx ? { ...ch, title: newTitle } : ch)
@@ -34,7 +37,7 @@ export default function PlayerPage() {
     }
   }, [chapters, jobId])
 
-  if (isLoading || !results) {
+  if (isLoading) {
     return (
       <div style={{
         minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -42,6 +45,39 @@ export default function PlayerPage() {
       }}>
         <div className="spinner" style={{ width: 40, height: 40 }} />
         <p style={{ color: 'var(--text-secondary)' }}>Loading results…</p>
+      </div>
+    )
+  }
+
+  // Job is still processing or failed — show status info instead of broken player
+  if (!results) {
+    const statusLabel = status || 'queued'
+    const isFailed = status === 'failed'
+    return (
+      <div style={{
+        minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        flexDirection: 'column', gap: '20px',
+      }}>
+        {isFailed ? (
+          <>
+            <span style={{ fontSize: 40 }}>❌</span>
+            <p style={{ color: 'var(--error)', fontWeight: 600 }}>Processing failed</p>
+            {error && <p style={{ color: 'var(--text-secondary)', fontSize: 13 }}>{error}</p>}
+          </>
+        ) : (
+          <>
+            <div className="spinner" style={{ width: 40, height: 40 }} />
+            <p style={{ color: 'var(--text-secondary)' }}>
+              Job is still <strong style={{ color: 'var(--accent-light)' }}>{statusLabel}</strong>…
+            </p>
+            <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
+              This page will update automatically when processing completes.
+            </p>
+          </>
+        )}
+        <button onClick={() => navigate('/')} className="btn-ghost" style={{ marginTop: 8 }}>
+          ← Back to Upload
+        </button>
       </div>
     )
   }
@@ -159,7 +195,7 @@ export default function PlayerPage() {
 
           {/* Active chapter info */}
           {chapters.length > 0 && (() => {
-            const active = chapters.findLast?.(ch => ch.start <= currentTime)
+            const active = [...chapters].reverse().find(ch => ch.start <= currentTime)
             return active ? (
               <div className="anim-fade-in" style={{
                 padding: '20px 24px',

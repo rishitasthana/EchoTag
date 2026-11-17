@@ -203,6 +203,24 @@ export default function UploadPage() {
                   ✅ Redirecting to player…
                 </p>
               )}
+              {status === 'failed' && (
+                <div style={{ marginTop: 12 }}>
+                  <p style={{ color: 'var(--error)', fontWeight: 600, marginBottom: 10 }}>
+                    ❌ Processing failed
+                  </p>
+                  <button
+                    className="btn-ghost"
+                    onClick={() => {
+                      setJobId(null)
+                      setFilename(null)
+                      setUploadError(null)
+                      setUploadProgress(0)
+                    }}
+                  >
+                    Try again
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
