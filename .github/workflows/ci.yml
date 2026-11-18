@@ -17,7 +17,7 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: |
-          pip install ruff
+          pip install ruff==0.17.5
       - name: Run Ruff linter
         run: ruff check backend/
 
@@ -44,15 +44,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "backend/requirements.txt"
       - name: Install dependencies
         working-directory: backend
         run: |
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt
-          pip install pytest
-          python -c "import nltk; nltk.download('punkt_tab', quiet=True)"
+          pip install pytest pytest-asyncio
+          python -c "import nltk; nltk.download('punkt_tab', quiet=True); nltk.download('punkt', quiet=True)"
       - name: Run tests
         working-directory: backend
+        env:
+          PYTHONPATH: .
         run: pytest tests/ -v --tb=short
 
   build-frontend:
@@ -63,6 +67,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: "npm"
+          cache-dependency-path: "frontend/package-lock.json"
       - name: Install dependencies
         working-directory: frontend
         run: npm ci

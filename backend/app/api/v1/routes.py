@@ -8,6 +8,7 @@ Endpoints:
   GET  /api/v1/audio/{id}    — Stream the original audio file to the player
 """
 import mimetypes
+from datetime import UTC
 
 from fastapi import APIRouter, File, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
@@ -52,7 +53,7 @@ async def upload_audio(file: UploadFile = File(...)) -> UploadResponse:  # noqa:
 
     # ── 5. Insert job document ─────────────────────────────────────────────────
     # Re-use the job_id we already generated (bypass create_job's uuid generation)
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from app.core.database import get_database
     db = get_database()
@@ -60,7 +61,7 @@ async def upload_audio(file: UploadFile = File(...)) -> UploadResponse:  # noqa:
         "job_id": job_id,
         "filename": file.filename or original_filename,
         "original_path": original_filename,
-        "upload_time": datetime.now(timezone.utc),
+        "upload_time": datetime.now(UTC),
         "status": "queued",
         "error": None,
         "transcript": [],

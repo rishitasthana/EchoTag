@@ -26,7 +26,7 @@ try:
         kwargs.pop("metadata_errors", None)
         return _orig_av_open(*args, **kwargs)
     av.open = _patched_av_open
-except Exception:  # noqa: BLE001
+except Exception:  # noqa: BLE001, S110
     pass
 
 # ── Module-level singleton ────────────────────────────────────────────────────

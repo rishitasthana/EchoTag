@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from app.core.config import settings
 from app.core.database import get_database
@@ -33,7 +33,7 @@ def _run_async(coro):
 async def _delete_expired():
     """Find and delete jobs older than JOB_TTL_DAYS."""
     db = get_database()
-    cutoff = datetime.now(timezone.utc) - timedelta(days=settings.JOB_TTL_DAYS)
+    cutoff = datetime.now(UTC) - timedelta(days=settings.JOB_TTL_DAYS)
 
     cursor = db["jobs"].find(
         {"upload_time": {"$lt": cutoff}},

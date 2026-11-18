@@ -5,7 +5,7 @@ MongoDB collection: jobs
 All DB writes go through these helpers to keep routes and tasks clean.
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from app.core.database import get_database
@@ -20,7 +20,7 @@ def _new_job_doc(job_id: str, filename: str, original_path: str) -> dict[str, An
         "job_id": job_id,
         "filename": filename,
         "original_path": original_path,
-        "upload_time": datetime.now(timezone.utc),
+        "upload_time": datetime.now(UTC),
         "status": "queued",
         "error": None,
         "transcript": [],
