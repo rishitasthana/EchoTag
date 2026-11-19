@@ -49,3 +49,4 @@
 - **2026-11-16**: fix(layout): increase navigation dock height and safe-area insets preventing CTA label cutoff
 - **2026-11-17**: fix(layout): elevate floating mini-player positioning above navigation dock
 - **2026-11-18**: feat(formatters): add formatFullDate helper for localized timestamp tooltips
+- **2026-11-19**: feat(ui): add title tooltip to neural acoustic library refresh button

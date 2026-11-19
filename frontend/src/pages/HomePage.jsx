@@ -5,12 +5,12 @@ import WaveformThumb from '../components/WaveformThumb'
 import { deleteJob, getRecentJobs, retryJob } from '../api/client'
 import { usePlayer } from '../context/usePlayer'
 import { useAuth } from '../context/useAuth'
-import { formatDuration, formatRelativeTime } from '../utils/formatters'
+import { formatDuration, formatFullDate, formatRelativeTime } from '../utils/formatters'
 
 export default function HomePage() {
   const navigate = useNavigate()
   const { loadTrack, showToast } = usePlayer()
-  const { user, updateUser } = useAuth()
+  const { user, isAuthenticated, updateProfileName } = useAuth()
   const [backendJobs, setBackendJobs] = useState([])
   const [activeFilter, setActiveFilter] = useState('All')
   const [sourceFilter, setSourceFilter] = useState('all') // 'all' | 'uploads' | 'demos'
@@ -35,13 +35,19 @@ export default function HomePage() {
     return 'Good evening'
   })
 
-  const saveUserName = () => {
-    const trimmed = nameInput.trim() || 'Alex'
-    setUserName(trimmed)
-    localStorage.setItem('echotag_user', trimmed)
-    updateUser?.({ name: trimmed })
-    setIsEditingName(false)
-    showToast(`Name updated to ${trimmed}`)
+  const saveUserName = async () => {
+    const trimmed = nameInput.trim()
+    if (!trimmed) return
+    try {
+      if (updateProfileName) {
+        await updateProfileName(trimmed)
+      }
+      setUserName(trimmed)
+      setIsEditingName(false)
+      showToast(`Name updated to ${trimmed}`)
+    } catch (err) {
+      showToast('Failed to update name: ' + (err.response?.data?.detail || err.message))
+    }
   }
 
   const fetchJobs = async () => {
@@ -86,7 +92,7 @@ export default function HomePage() {
     }
   }
 
-  const filterOptions = ['All', 'Podcasts', 'Lectures', 'Meetings', 'AI Smart Tags']
+  const filterOptions = ['All', 'Product', 'Engineering', 'Artificial Intelligence', 'Research', 'Podcasts', 'Meetings']
 
   // Curated demo sessions with explicit DEMO badge
   const continueListeningCards = [
@@ -123,14 +129,16 @@ export default function HomePage() {
     {
       id: 'demo-3',
       title: 'TechCrunch Founder Pitch Session',
-      subtitle: 'Demo Day Series A Prep • 2 speakers',
+      subtitle: 'Demo Day Series A Prep • 2 speaker turns',
       category: 'Meetings',
       timeAgo: '2h ago',
+      uploadTime: '2026-11-17T12:00:00Z',
       duration: '34:12',
       chaptersCount: 8,
       actionsCount: 3,
       isDemo: true,
       status: 'done',
+      tags: ['Product', 'Engineering', 'Leadership', 'Meetings'],
       cover: 'https://lh3.googleusercontent.com/aida-public/AB6AXuBEBiiuaICUKwh5LcT2ZeZ6eTUkhKEPl6vx4zRQ9-vUQQDO7XSW6EZ8BIACwRRPFKsKCM6mgQJJOblNJkLNVUw9UvOSTxMKuSY24uITsoZ_6awlcGH09EHn62su5-mIvypAjiZ-AHUqisV3gbzkCQEBI4AwxbYq49iJa1jzJFKVh6CfSU4vJo3T61nmDVZkh3109Ky2VD84tuok4YvRHpLRNR7QgAL0cPJvFL5_Sg',
     },
     {
@@ -139,11 +147,13 @@ export default function HomePage() {
       subtitle: 'MIT 6.824 Graduate Lecture • Keynote',
       category: 'Lectures',
       timeAgo: 'Yesterday',
+      uploadTime: '2026-11-16T09:00:00Z',
       duration: '1:12:40',
       chaptersCount: 14,
       actionsCount: 5,
       isDemo: true,
       status: 'done',
+      tags: ['Engineering', 'Distributed Systems', 'Research', 'Lectures'],
       cover: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDP45tJqR-1RyVB6K96P2tdaDmhEGXg4Pm4FjKp0tPbCRglOVaiwaXkDRKq01UZxrFRrJYPuJxF3bG5Pj_upqHUxWoVL-JGIDPLbqq5ab_UYmLYCJrWaF9tAlhao45cSQHrjO6c3Yss3rH-1sqa24nDREZr6id3EqofVkalJ-tYyTqUm6kJa2VVX4bLAB3iyS-A4VyWdQ0SIBNBBIDQeRiq2V46oWOMdmVFNo7jww',
     },
   ]
@@ -161,7 +171,10 @@ export default function HomePage() {
         : `Processing: ${job.status}...`,
       category: 'Podcasts',
       timeAgo: formatRelativeTime(job.upload_time),
+      uploadTime: job.upload_time,
       duration: job.duration ? formatDuration(job.duration) : 'Audio',
+      rawDuration: job.duration || 0,
+      playbackPosition: job.playback_position || 0,
       chaptersCount: job.chapters_count || 0,
       actionsCount: job.actions_count || 0,
       status: job.status,
@@ -169,9 +182,15 @@ export default function HomePage() {
       failedStage: job.failed_stage,
       language: job.language,
       languageProbability: job.language_probability,
+      tags: (job.tags && job.tags.length > 0) ? job.tags : ['Artificial Intelligence', 'Engineering'],
       isDemo: false,
     }
   })
+
+  // Recordings with active playback progress to resume
+  const inProgressRecordings = backendJobs.filter(
+    (job) => job.status === 'done' && (job.playback_position || 0) > 5.0 && (job.duration ? job.playback_position < job.duration - 2 : true)
+  )
 
   // Combine items based on source filter
   let displayRecentItems = []
@@ -183,9 +202,24 @@ export default function HomePage() {
     displayRecentItems = [...realUploadItems, ...defaultRecentDemos]
   }
 
+  const getFilterCount = (filter) => {
+    if (filter === 'All') return displayRecentItems.length
+    const target = filter.toLowerCase()
+    return displayRecentItems.filter((item) => {
+      const catMatch = (item.category || '').toLowerCase() === target
+      const tagMatch = (item.tags || []).some((t) => t.toLowerCase().includes(target))
+      const titleMatch = (item.title || '').toLowerCase().includes(target)
+      return catMatch || tagMatch || titleMatch
+    }).length
+  }
+
   const filteredRecentItems = displayRecentItems.filter((item) => {
-    if (activeFilter === 'All' || activeFilter === 'AI Smart Tags') return true
-    return item.category === activeFilter
+    if (activeFilter === 'All') return true
+    const target = activeFilter.toLowerCase()
+    const catMatch = (item.category || '').toLowerCase() === target
+    const tagMatch = (item.tags || []).some((t) => t.toLowerCase().includes(target))
+    const titleMatch = (item.title || '').toLowerCase().includes(target)
+    return catMatch || tagMatch || titleMatch
   })
 
   return (
@@ -196,88 +230,119 @@ export default function HomePage() {
           <div className="flex items-center justify-between">
             <div className="flex flex-col">
               <div className="flex items-center gap-2">
-                {isEditingName ? (
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={nameInput}
-                      onChange={(e) => setNameInput(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && saveUserName()}
-                      className="bg-surface-container-high px-3 py-1 rounded text-headline-sm font-extrabold text-on-surface border border-primary outline-none focus:ring-1 focus:ring-primary"
-                      autoFocus
-                    />
-                    <button
-                      onClick={saveUserName}
-                      className="px-2.5 py-1 rounded bg-primary text-on-primary text-xs font-bold"
-                    >
-                      Save
-                    </button>
-                    <button
-                      onClick={() => setIsEditingName(false)}
-                      className="px-2.5 py-1 rounded bg-surface-container text-on-surface-variant text-xs"
-                    >
-                      Cancel
-                    </button>
-                  </div>
+                {isAuthenticated ? (
+                  isEditingName ? (
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={nameInput}
+                        onChange={(e) => setNameInput(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && saveUserName()}
+                        className="bg-surface-container-high px-3 py-1 rounded text-headline-sm font-extrabold text-on-surface border border-primary outline-none focus:ring-1 focus:ring-primary"
+                        autoFocus
+                      />
+                      <button
+                        onClick={saveUserName}
+                        className="px-2.5 py-1 rounded bg-primary text-on-primary text-xs font-bold"
+                      >
+                        Save
+                      </button>
+                      <button
+                        onClick={() => setIsEditingName(false)}
+                        className="px-2.5 py-1 rounded bg-surface-container text-on-surface-variant text-xs"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <h1 className="font-headline-lg-mobile text-headline-lg-mobile sm:text-headline-lg text-on-surface font-extrabold tracking-tight flex items-center gap-2">
+                      {greetingPrefix}, {user?.name || userName}
+                      <button
+                        aria-label="Edit Name"
+                        onClick={() => {
+                          setNameInput(user?.name || userName)
+                          setIsEditingName(true)
+                        }}
+                        className="text-on-surface-variant/60 hover:text-primary transition-colors text-sm p-1 rounded-full hover:bg-surface-container"
+                        title="Edit profile name"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">edit</span>
+                      </button>
+                    </h1>
+                  )
                 ) : (
-                  <h1 className="font-headline-lg-mobile text-headline-lg-mobile sm:text-headline-lg text-on-surface font-extrabold tracking-tight flex items-center gap-2">
-                    {greetingPrefix}, {userName}
-                    <button
-                      aria-label="Edit Name"
-                      onClick={() => {
-                        setNameInput(userName)
-                        setIsEditingName(true)
-                      }}
-                      className="text-on-surface-variant/60 hover:text-primary transition-colors text-sm p-1 rounded-full hover:bg-surface-container"
-                    >
-                      <span className="material-symbols-outlined text-[16px]">edit</span>
-                    </button>
-                  </h1>
+                  <div className="flex flex-col">
+                    <h1 className="font-headline-lg-mobile text-headline-lg-mobile sm:text-headline-lg text-on-surface font-extrabold tracking-tight">
+                      {greetingPrefix}
+                    </h1>
+                    <span className="text-xs text-secondary font-medium mt-0.5">
+                      Sign in to save your recordings
+                    </span>
+                  </div>
                 )}
               </div>
               <span className="font-body-sm text-body-sm text-on-surface-variant flex items-center gap-1.5 mt-0.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-secondary shadow-[0_0_8px_rgba(83,224,118,0.8)] animate-pulse" />
-                Audio engine ready • {realUploadItems.length} user recordings • {defaultRecentDemos.length} demo sessions
+                Audio engine ready • {isAuthenticated ? realUploadItems.length : 0} user recordings • {defaultRecentDemos.length} demo sessions
               </span>
             </div>
 
             {/* Quick Action Buttons */}
             <div className="flex items-center gap-2">
               <button
-                aria-label="Audio Intelligence Sync"
+                aria-label="Refresh library recordings"
                 onClick={() => {
                   fetchJobs()
                   showToast('Neural acoustic index refreshed')
                 }}
-                className="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center text-primary hover:text-on-surface hover:scale-105 active:scale-90 transition-all shadow-md"
-                title="Refresh jobs"
+                className="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center text-primary hover:text-on-surface hover:scale-105 active:scale-90 transition-all shadow-md group relative"
+                title="Refresh library recordings"
               >
                 <span className="material-symbols-outlined text-[20px]">sync</span>
               </button>
             </div>
           </div>
 
-          {/* Filter Pills Carousel */}
+          {/* Filter Pills Carousel with Dynamic Counts and Disabled Empty State */}
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-2 -mx-4 px-4 sm:-mx-6 sm:px-6">
             {filterOptions.map((filter) => {
               const isActive = activeFilter === filter
+              const count = getFilterCount(filter)
+              const isDisabled = count === 0 && filter !== 'All'
+
               return (
                 <button
                   key={filter}
+                  disabled={isDisabled}
                   onClick={() => {
+                    if (isDisabled) return
                     setActiveFilter(filter)
                     showToast(`${filter} filter applied`)
                   }}
-                  className={`px-4 py-1.5 rounded-full font-label-md text-label-md whitespace-nowrap transition-all active:scale-95 flex items-center gap-1 ${
-                    isActive
-                      ? 'bg-on-surface text-surface font-bold shadow-sm'
-                      : 'bg-surface-container-high text-on-surface-variant hover:text-on-surface'
+                  className={`px-3.5 py-1.5 rounded-full font-label-md text-label-md whitespace-nowrap transition-all flex items-center gap-1.5 ${
+                    isDisabled
+                      ? 'bg-surface-container/40 text-on-surface-variant/40 border border-outline-variant/15 cursor-not-allowed opacity-45'
+                      : isActive
+                      ? 'bg-on-surface text-surface font-bold shadow-sm active:scale-95'
+                      : 'bg-surface-container-high text-on-surface-variant hover:text-on-surface active:scale-95'
                   }`}
+                  title={isDisabled ? `No recordings available in ${filter}` : `${filter} (${count})`}
                 >
-                  {filter === 'AI Smart Tags' && (
+                  {filter === 'Artificial Intelligence' && (
                     <span className="material-symbols-outlined text-[14px] text-primary">auto_awesome</span>
                   )}
-                  {filter}
+                  <span>{filter}</span>
+                  <span
+                    className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${
+                      isActive
+                        ? 'bg-surface/30 text-surface font-bold'
+                        : isDisabled
+                        ? 'bg-transparent text-on-surface-variant/40'
+                        : 'bg-surface-container-highest text-on-surface-variant'
+                    }`}
+                  >
+                    {count}
+                  </span>
                 </button>
               )
             })}
@@ -332,12 +397,70 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* ── Section 1: Continue Listening ───────────────────────── */}
+        {/* ── Section: Continue Listening (Real in-progress recordings) ── */}
+        {isAuthenticated && inProgressRecordings.length > 0 && (
+          <section className="flex flex-col mt-7 gap-2 animate-fadeIn">
+            <div className="flex items-center justify-between px-4 sm:px-6">
+              <div className="flex flex-col">
+                <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold flex items-center gap-2">
+                  Continue Listening
+                  <span className="px-2 py-0.5 rounded text-[10px] uppercase font-bold tracking-wider bg-secondary/20 text-secondary border border-secondary/30">
+                    In Progress
+                  </span>
+                </h2>
+                <span className="font-label-sm text-label-sm text-on-surface-variant">
+                  Pick up where you left off in your recent sessions
+                </span>
+              </div>
+            </div>
+
+            <div className="flex gap-4 overflow-x-auto no-scrollbar px-4 sm:px-6 pt-1 pb-3">
+              {inProgressRecordings.map((job) => {
+                const progPct = job.duration ? Math.min(100, Math.round((job.playback_position / job.duration) * 100)) : 0
+                return (
+                  <div
+                    key={job.job_id}
+                    className="w-56 sm:w-60 flex-shrink-0 flex flex-col p-3 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 transition-all duration-200 group cursor-pointer relative shadow-sm"
+                    onClick={() => navigate(`/player/${job.job_id}`)}
+                  >
+                    <div className="relative w-full h-24 rounded-lg overflow-hidden bg-surface-container-highest mb-2.5 flex items-center justify-center border border-outline-variant/20">
+                      <WaveformThumb
+                        filename={job.filename || job.title}
+                        duration={job.duration || 60}
+                        className="w-full h-full opacity-80 group-hover:opacity-100 transition-opacity"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-surface-container-lowest/80 via-transparent to-transparent" />
+                      <div className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded bg-surface-container-lowest/90 border border-secondary/40 text-secondary font-mono text-[10px] font-bold">
+                        {formatDuration(job.playback_position)} / {formatDuration(job.duration)}
+                      </div>
+                    </div>
+
+                    <h3 className="font-bold text-sm text-on-surface truncate group-hover:text-primary transition-colors">
+                      {job.title || job.filename?.replace(/\.[^/.]+$/, '') || 'Studio Recording'}
+                    </h3>
+                    <div className="w-full bg-surface-container-highest h-1.5 rounded-full mt-2 overflow-hidden">
+                      <div
+                        className="bg-secondary h-full rounded-full transition-all"
+                        style={{ width: `${progPct}%` }}
+                      />
+                    </div>
+                    <span className="text-[10px] text-on-surface-variant mt-1.5 flex justify-between">
+                      <span>{progPct}% complete</span>
+                      <span className="text-secondary font-semibold">Resume ▶</span>
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* ── Section: Featured Demos ───────────────────────────────── */}
         <section className="flex flex-col mt-7 gap-2">
           <div className="flex items-center justify-between px-4 sm:px-6">
             <div className="flex flex-col">
               <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold flex items-center gap-2">
-                Continue Listening
+                Featured demos
                 <span className="px-2 py-0.5 rounded text-[10px] uppercase font-bold tracking-wider bg-primary/20 text-primary border border-primary/30">
                   Featured Demos
                 </span>
@@ -518,7 +641,10 @@ export default function HomePage() {
                             </span>
                           )}
                         </div>
-                        <span className="font-label-sm text-label-sm text-on-surface-variant flex-shrink-0">
+                        <span
+                          className="font-label-sm text-label-sm text-on-surface-variant flex-shrink-0 cursor-help"
+                          title={formatFullDate(item.uploadTime)}
+                        >
                           {item.timeAgo}
                         </span>
                       </div>
@@ -560,7 +686,7 @@ export default function HomePage() {
                             {item.actionsCount > 0 && (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary font-label-sm text-[10px]">
                                 <span className="material-symbols-outlined text-[11px]">task_alt</span>
-                                {item.actionsCount === 1 ? '1 summary point' : `${item.actionsCount} summary points`}
+                                {item.actionsCount === 1 ? '1 action item' : `${item.actionsCount} action items`}
                               </span>
                             )}
                           </>
