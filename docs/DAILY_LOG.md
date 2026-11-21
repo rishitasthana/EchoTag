@@ -51,3 +51,4 @@
 - **2026-11-18**: feat(formatters): add formatFullDate helper for localized timestamp tooltips
 - **2026-11-19**: feat(ui): add title tooltip to neural acoustic library refresh button
 - **2026-11-20**: feat(ui): compute live item counts for home feed filter pills
+- **2026-11-21**: feat(ui): add disabled state and visual dimming for empty filter categories
