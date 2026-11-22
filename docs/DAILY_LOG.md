@@ -52,3 +52,4 @@
 - **2026-11-19**: feat(ui): add title tooltip to neural acoustic library refresh button
 - **2026-11-20**: feat(ui): compute live item counts for home feed filter pills
 - **2026-11-21**: feat(ui): add disabled state and visual dimming for empty filter categories
+- **2026-11-22**: feat(ui): attach full timestamp tooltips to relative time labels
