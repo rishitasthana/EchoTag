@@ -1,17 +1,17 @@
 import React, { useRef, useEffect, useMemo, useState } from 'react'
 
-
 /**
  * Renders the transcript with:
  * - Currently-playing sentence highlighted (karaoke-style)
  * - Auto-scroll to keep active sentence visible
- * - Filler words highlighted inline in a distinct colour
+ * - Filler words highlighted inline in distinct purple pill wash
+ * - Speaker badges (Speaker 1 / Speaker 2)
  * - Click on sentence to seek
  */
-export default function TranscriptPanel({ transcript = [], currentTime, _fillerTimestamps = [], onSeek }) {
+export default function TranscriptPanel({ transcript = [], currentTime = 0, onSeek }) {
   const [searchQuery, setSearchQuery] = useState('')
   const activeIdx = useMemo(
-    () => transcript.findLastIndex?.(seg => seg.start <= currentTime) ?? -1,
+    () => transcript.findLastIndex?.((seg) => seg.start <= currentTime) ?? -1,
     [transcript, currentTime]
   )
   const panelRef = useRef(null)
@@ -30,7 +30,7 @@ export default function TranscriptPanel({ transcript = [], currentTime, _fillerT
     const q = searchQuery.toLowerCase()
     return transcript
       .map((seg, idx) => (seg.text.toLowerCase().includes(q) ? idx : -1))
-      .filter(idx => idx !== -1)
+      .filter((idx) => idx !== -1)
   }, [transcript, searchQuery])
 
   function highlightQueryAndFillers(text) {
@@ -40,154 +40,113 @@ export default function TranscriptPanel({ transcript = [], currentTime, _fillerT
     const q = searchQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const regex = new RegExp(`(${q})`, 'gi')
     const parts = text.split(regex)
-    // Use a fresh (non-global) test regex to avoid stateful lastIndex bug
     const testRegex = new RegExp(`^(${q})$`, 'i')
     return parts.map((part, i) =>
-      testRegex.test(part)
-        ? <mark key={i} style={{
-            background: 'rgba(245, 158, 11, 0.35)',
-            color: '#fbbf24',
-            borderRadius: '3px', padding: '0 3px', fontWeight: 600,
-          }}>{part}</mark>
-        : highlightFillers(part)
+      testRegex.test(part) ? (
+        <mark
+          key={i}
+          className="bg-secondary/30 text-secondary px-1 py-0.5 rounded font-semibold"
+        >
+          {part}
+        </mark>
+      ) : (
+        highlightFillers(part)
+      )
     )
   }
 
   function highlightFillers(text) {
-    // Use a non-global regex for split to avoid capturing group issues, then
-    // re-test each part with a fresh non-global regex to avoid lastIndex state bug.
     const splitRegex = /\b(um+|uh+|uh-huh|hmm+|hm+|like|you\s+know|basically|literally|honestly|right)\b/gi
     const testRegex = /^(um+|uh+|uh-huh|hmm+|hm+|like|you\s+know|basically|literally|honestly|right)$/i
     const parts = text.split(splitRegex)
     return parts.map((part, i) =>
-      testRegex.test(part)
-        ? <mark key={i} style={{
-            background: 'rgba(168,85,247,0.2)',
-            color: 'var(--filler-color)',
-            borderRadius: '3px', padding: '0 2px',
-          }}>{part}</mark>
-        : part
+      testRegex.test(part) ? (
+        <mark
+          key={i}
+          className="bg-primary/20 text-primary-fixed border border-primary/30 px-1 py-0.2 rounded text-[13px] font-medium"
+        >
+          {part}
+        </mark>
+      ) : (
+        part
+      )
     )
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      {/* Header & Search Bar */}
-      <div style={{
-        padding: '12px 16px 8px',
-        borderBottom: '1px solid var(--border)',
-        flexShrink: 0,
-        display: 'flex', flexDirection: 'column', gap: '8px',
-      }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <p style={{
-            fontFamily: 'var(--font-heading)', fontSize: '13px', fontWeight: 600,
-            color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em',
-          }}>
-            Transcript · {transcript.length} sentences
-          </p>
-          {searchQuery.trim() && (
-            <span style={{ fontSize: '11px', color: 'var(--accent-light)', fontWeight: 600 }}>
-              {matchingIndices.length} {matchingIndices.length === 1 ? 'match' : 'matches'}
-            </span>
-          )}
-        </div>
-
-        {/* Search input */}
-        <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+    <div className="flex flex-col h-full flex-1">
+      {/* Search Header */}
+      <div className="flex items-center justify-between gap-3 pb-3 border-b border-outline-variant/20 mb-3">
+        <div className="relative flex-1 max-w-sm">
+          <span className="material-symbols-outlined absolute left-3 top-2.5 text-[18px] text-on-surface-variant">
+            search
+          </span>
           <input
             type="text"
-            placeholder="🔍 Search transcript..."
+            placeholder="Search transcript..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '6px 28px 6px 10px',
-              fontSize: '12px',
-              background: 'var(--bg-elevated)',
-              color: 'var(--text-primary)',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--r-md)',
-              outline: 'none',
-            }}
+            className="w-full bg-surface-container-high text-xs sm:text-sm text-on-surface pl-9 pr-8 py-2 rounded-lg border border-outline-variant/30 focus:outline-none focus:border-primary/50"
           />
           {searchQuery && (
             <button
               onClick={() => setSearchQuery('')}
-              style={{
-                position: 'absolute', right: 8, color: 'var(--text-muted)',
-                fontSize: '12px', cursor: 'pointer',
-              }}
+              className="absolute right-2.5 top-2 text-on-surface-variant hover:text-on-surface"
             >
-              ✕
+              <span className="material-symbols-outlined text-[16px]">close</span>
             </button>
           )}
         </div>
+
+        {searchQuery && (
+          <span className="font-mono text-xs text-on-surface-variant">
+            {matchingIndices.length} {matchingIndices.length === 1 ? 'match' : 'matches'}
+          </span>
+        )}
       </div>
 
-      <div ref={panelRef} style={{
-        flex: 1, overflowY: 'auto',
-        padding: '12px 16px',
-        display: 'flex', flexDirection: 'column', gap: '6px',
-      }}>
+      {/* Transcript Items */}
+      <div ref={panelRef} className="flex-1 overflow-y-auto space-y-1.5 pr-1 max-h-[550px] no-scrollbar">
         {transcript.map((seg, idx) => {
           const isActive = idx === activeIdx
+          const isSpeaker2 = seg.speaker && seg.speaker.includes('2')
 
           return (
             <div
               key={idx}
-              ref={el => itemRefs.current[idx] = el}
-              id={`transcript-seg-${idx}`}
+              ref={(el) => (itemRefs.current[idx] = el)}
               onClick={() => onSeek?.(seg.start)}
-              style={{
-                padding: '8px 12px',
-                borderRadius: 'var(--r-md)',
-                cursor: 'pointer',
-                background: isActive
-                  ? 'rgba(124,58,237,0.12)'
-                  : 'transparent',
-                border: isActive
-                  ? '1px solid rgba(124,58,237,0.35)'
-                  : '1px solid transparent',
-                transition: 'all 0.2s ease',
-                animation: isActive ? 'karaoke-glow 2s ease-in-out infinite' : 'none',
-                display: 'flex', gap: '10px', alignItems: 'flex-start',
-              }}
-              onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = 'var(--bg-elevated)' }}
-              onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = 'transparent' }}
+              className={`p-2.5 sm:p-3 rounded-xl cursor-pointer transition-all duration-150 flex items-start gap-3 border ${
+                isActive
+                  ? 'bg-primary/10 border-primary/40 shadow-[0_0_16px_rgba(171,115,255,0.15)]'
+                  : 'bg-transparent border-transparent hover:bg-surface-container-high/60'
+              }`}
             >
               {/* Timestamp */}
-              <span style={{
-                fontFamily: 'var(--font-mono)', fontSize: '11px',
-                color: isActive ? 'var(--accent-light)' : 'var(--text-muted)',
-                flexShrink: 0, paddingTop: '2px', minWidth: 34,
-              }}>
+              <span className={`font-mono text-xs pt-0.5 flex-shrink-0 min-w-[36px] ${
+                isActive ? 'text-primary font-bold' : 'text-on-surface-variant'
+              }`}>
                 {formatTime(seg.start)}
               </span>
 
               {/* Text with speaker badge & filler/query highlighting */}
-              <div style={{ flex: 1 }}>
+              <div className="flex-1 min-w-0">
                 {seg.speaker && (
-                  <span style={{
-                    fontSize: '10px',
-                    padding: '1px 6px',
-                    borderRadius: '4px',
-                    background: seg.speaker.includes('2') ? 'rgba(59, 130, 246, 0.2)' : 'rgba(124, 58, 237, 0.2)',
-                    color: seg.speaker.includes('2') ? '#60a5fa' : 'var(--accent-light)',
-                    fontFamily: 'var(--font-mono)',
-                    marginRight: '6px',
-                    fontWeight: 600,
-                    display: 'inline-block',
-                  }}>
+                  <span
+                    className={`inline-block font-mono text-[10px] uppercase font-bold px-2 py-0.5 rounded-full mr-2 border ${
+                      isSpeaker2
+                        ? 'bg-tertiary/15 text-tertiary border-tertiary/30'
+                        : 'bg-primary/15 text-primary border-primary/30'
+                    }`}
+                  >
                     {seg.speaker}
                   </span>
                 )}
-                <span style={{
-                  fontSize: '14px', lineHeight: 1.6,
-                  color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
-                  fontWeight: isActive ? 500 : 400,
-                  transition: 'color 0.2s ease',
-                }}>
+                <span
+                  className={`font-body text-xs sm:text-sm leading-relaxed ${
+                    isActive ? 'text-on-surface font-medium' : 'text-on-surface-variant'
+                  }`}
+                >
                   {highlightQueryAndFillers(seg.text)}
                 </span>
               </div>
@@ -196,9 +155,9 @@ export default function TranscriptPanel({ transcript = [], currentTime, _fillerT
         })}
 
         {transcript.length === 0 && (
-          <p style={{ color: 'var(--text-muted)', fontSize: '13px', padding: '16px', textAlign: 'center' }}>
-            Transcript will appear here.
-          </p>
+          <div className="p-8 text-center text-on-surface-variant text-sm font-body">
+            Transcript is being synthesized…
+          </div>
         )}
       </div>
     </div>
