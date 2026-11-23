@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { getStatus, getResults } from '../api/client'
+import { DEMO_SESSIONS } from '../data/demoData'
 
 const POLL_INTERVAL_MS = 2000
 const TERMINAL_STATUSES = new Set(['done', 'failed'])
@@ -7,6 +8,7 @@ const TERMINAL_STATUSES = new Set(['done', 'failed'])
 /**
  * Polls /status/{jobId} every 2 seconds until the job reaches a terminal state.
  * On 'done', automatically fetches the full results.
+ * For 'demo-*' IDs, immediately provides the curated demo session.
  *
  * Returns { status, error, results, isLoading }
  */
@@ -14,7 +16,6 @@ export function useJobStatus(jobId) {
   const [status, setStatus] = useState(null)
   const [error, setError] = useState(null)
   const [results, setResults] = useState(null)
-  // Start as true when we have a jobId so PlayerPage shows spinner until first poll completes
   const [isLoading, setIsLoading] = useState(!!jobId)
   const intervalRef = useRef(null)
 
@@ -27,6 +28,18 @@ export function useJobStatus(jobId) {
 
   const poll = useCallback(async () => {
     if (!jobId) return
+
+    // ── Check if this is a curated demo session ─────────────────
+    if (DEMO_SESSIONS[jobId]) {
+      const demo = DEMO_SESSIONS[jobId]
+      setStatus(demo.status)
+      setError(null)
+      setResults(demo)
+      setIsLoading(false)
+      stopPolling()
+      return
+    }
+
     try {
       const data = await getStatus(jobId)
       setStatus(data.status)
@@ -43,16 +56,22 @@ export function useJobStatus(jobId) {
             setIsLoading(false)
           }
         } else {
-          // failed — clear loading
           setIsLoading(false)
         }
       } else {
-        // Still processing — clear the initial loading spinner (StatusPoller handles display)
         setIsLoading(false)
       }
     } catch (err) {
       console.error('[useJobStatus] poll error:', err)
+      // If backend 404s, fallback gracefully if demo matches or set error
+      if (DEMO_SESSIONS['demo-1'] && jobId?.startsWith('demo')) {
+        setResults(DEMO_SESSIONS['demo-1'])
+        setStatus('done')
+      } else {
+        setError('Session not found or server offline')
+      }
       setIsLoading(false)
+      stopPolling()
     }
   }, [jobId, stopPolling])
 

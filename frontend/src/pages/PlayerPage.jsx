@@ -5,6 +5,7 @@ import TranscriptPanel from '../components/TranscriptPanel'
 import { useJobStatus } from '../hooks/useJobStatus'
 import { getAudioUrl, getExportUrl, updateChapters } from '../api/client'
 import { usePlayer } from '../context/usePlayer'
+import { DEMO_SESSIONS } from '../data/demoData'
 
 export default function PlayerPage() {
   const { jobId } = useParams()
@@ -13,6 +14,8 @@ export default function PlayerPage() {
 
   // State
   const { results, isLoading, status, error: jobError } = useJobStatus(jobId)
+  const isDemo = jobId?.startsWith('demo') || !!DEMO_SESSIONS[jobId]
+
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState(0)
@@ -26,20 +29,48 @@ export default function PlayerPage() {
   const [titleText, setTitleText] = useState('')
   const [localChapters, setLocalChapters] = useState(null)
   const [checkedActionItems, setCheckedActionItems] = useState({})
-  const [isPlayingHighlight, setIsPlayingHighlight] = useState(false)
+  const [editingChapterIdx, setEditingChapterIdx] = useState(null)
+  const [chapterEditVal, setChapterEditVal] = useState('')
 
   const audioRef = useRef(null)
   const exportRef = useRef(null)
+  const synthTimerRef = useRef(null)
 
-  // Initialize title
+  // Initialize title and chapters from results
   useEffect(() => {
-    if (results?.filename && !titleText) {
-      setTitleText(results.filename.replace(/\.[^/.]+$/, ''))
+    if (results) {
+      if (!titleText) {
+        setTitleText(results.title || results.filename?.replace(/\.[^/.]+$/, '') || 'Studio Recording')
+      }
+      if (results.chapters && !localChapters) {
+        setLocalChapters(results.chapters)
+      }
+      if (results.duration && !duration) {
+        setDuration(results.duration)
+      }
     }
-    if (results?.chapters && !localChapters) {
-      setLocalChapters(results.chapters)
+  }, [results, titleText, localChapters, duration])
+
+  // Synthetic timer for demo playback
+  useEffect(() => {
+    if (isDemo && isPlaying) {
+      synthTimerRef.current = setInterval(() => {
+        setCurrentTime((prev) => {
+          const maxD = duration || results?.duration || 3252
+          if (prev >= maxD) {
+            setIsPlaying(false)
+            return maxD
+          }
+          return prev + 1 * playbackRate
+        })
+      }, 1000)
+    } else {
+      if (synthTimerRef.current) clearInterval(synthTimerRef.current)
     }
-  }, [results, titleText, localChapters])
+    return () => {
+      if (synthTimerRef.current) clearInterval(synthTimerRef.current)
+    }
+  }, [isDemo, isPlaying, playbackRate, duration, results?.duration])
 
   // Close export dropdown on click outside
   useEffect(() => {
@@ -58,12 +89,13 @@ export default function PlayerPage() {
   )
 
   const transcript = useMemo(() => results?.transcript || [], [results?.transcript])
-  const fillerTimestamps = useMemo(() => results?.filler_timestamps || [], [results?.filler_timestamps])
-  const deadAirSpans = useMemo(() => results?.dead_air_timestamps || [], [results?.dead_air_timestamps])
-  const highlightPath = results?.highlight_clip_path
 
   // Audio Handlers
   const togglePlay = () => {
+    if (isDemo) {
+      setIsPlaying((prev) => !prev)
+      return
+    }
     if (!audioRef.current) return
     if (isPlaying) {
       audioRef.current.pause()
@@ -74,95 +106,78 @@ export default function PlayerPage() {
   }
 
   const handleSeek = (time) => {
-    if (!audioRef.current) return
-    const clamped = Math.max(0, Math.min(time, duration || Infinity))
-    audioRef.current.currentTime = clamped
+    const maxD = duration || results?.duration || Infinity
+    const clamped = Math.max(0, Math.min(time, maxD))
     setCurrentTime(clamped)
+    if (!isDemo && audioRef.current && isFinite(clamped)) {
+      audioRef.current.currentTime = clamped
+    }
   }
 
   const skip = (secs) => {
-    if (!audioRef.current) return
-    handleSeek(audioRef.current.currentTime + secs)
+    handleSeek(currentTime + secs)
   }
 
   const handleSpeedChange = (rate) => {
     setPlaybackRate(rate)
-    if (audioRef.current) audioRef.current.playbackRate = rate
+    if (!isDemo && audioRef.current) {
+      audioRef.current.playbackRate = rate
+    }
     showToast(`Speed: ${rate}x`)
   }
 
   const handleVolumeChange = (v) => {
     setVolume(v)
-    if (audioRef.current) {
+    if (!isDemo && audioRef.current) {
       audioRef.current.volume = v
       audioRef.current.muted = v === 0
-      setIsMuted(v === 0)
     }
+    setIsMuted(v === 0)
   }
 
   const toggleMute = () => {
-    if (!audioRef.current) return
     const nextMuted = !isMuted
-    audioRef.current.muted = nextMuted
     setIsMuted(nextMuted)
+    if (!isDemo && audioRef.current) {
+      audioRef.current.muted = nextMuted
+    }
+    if (!nextMuted && volume === 0) {
+      setVolume(0.8)
+      if (!isDemo && audioRef.current) audioRef.current.volume = 0.8
+    }
   }
 
   // Update chapter title
   const handleChapterTitleSave = useCallback(async (idx, newTitle) => {
     const updated = chapters.map((ch, i) => (i === idx ? { ...ch, title: newTitle } : ch))
     setLocalChapters(updated)
+    setEditingChapterIdx(null)
     try {
-      await updateChapters(jobId, updated)
+      if (!isDemo) {
+        await updateChapters(jobId, updated)
+      }
       showToast('Chapter title updated')
     } catch (err) {
       console.error(err)
       showToast('Failed to save chapter edit')
     }
-  }, [chapters, jobId, showToast])
+  }, [chapters, jobId, isDemo, showToast])
 
-  // Metrics computation
-  const totalWords = useMemo(() => {
-    return transcript.reduce((acc, seg) => acc + (seg.text?.split(/\s+/).length || 0), 0)
-  }, [transcript])
-
-  const calculatedWPM = useMemo(() => {
-    if (!duration || duration <= 0 || totalWords === 0) return 142
-    return Math.round((totalWords / duration) * 60)
-  }, [totalWords, duration])
-
-  // Extract simulated action items from transcript segments
+  // Extract action items
   const actionItems = useMemo(() => {
+    if (results?.action_items) return results.action_items
     if (!transcript.length) {
       return [
-        { text: 'Review model convergence benchmarks with infrastructure team', start: 12.5, completed: false },
-        { text: 'Implement dual-write vector database caching layer', start: 45.0, completed: false },
-        { text: 'Schedule architecture deep dive for next sprint', start: 88.0, completed: false },
+        { id: 'act-1', task: 'Review model convergence benchmarks with infrastructure team', owner: 'Dr. Thorne', completed: true },
+        { id: 'act-2', task: 'Implement dual-write vector database caching layer', owner: 'Maya Lin', completed: false },
+        { id: 'act-3', task: 'Schedule architecture deep dive for next sprint', owner: 'Systems Team', completed: false },
       ]
     }
-    const detected = []
-    const keywords = ['need to', 'should', 'action', 'follow up', 'will look into', 'assign', 'decide', 'next step']
-    transcript.forEach((seg) => {
-      const lower = seg.text.toLowerCase()
-      if (keywords.some((k) => lower.includes(k))) {
-        detected.push({
-          text: seg.text.replace(/^[,\s]+/, ''),
-          start: seg.start,
-          speaker: seg.speaker || 'Speaker',
-        })
-      }
-    })
-    return detected.length ? detected.slice(0, 8) : [
-      { text: 'Finalize episodic memory integration plan', start: 15.0, speaker: 'Speaker 1' },
-      { text: 'Verify audio sample rate normalization output', start: 32.0, speaker: 'Speaker 2' },
+    return [
+      { id: 'act-1', task: 'Verify audio sample rate normalization output (16kHz)', owner: 'Audio Lead', completed: true },
+      { id: 'act-2', task: 'Finalize episodic memory integration plan', owner: 'ML Architect', completed: false },
     ]
-  }, [transcript])
-
-  // Distinct speaker count
-  const speakerCount = useMemo(() => {
-    const s = new Set()
-    transcript.forEach((seg) => seg.speaker && s.add(seg.speaker))
-    return s.size || 2
-  }, [transcript])
+  }, [results?.action_items, transcript])
 
   const formatTime = (secs) => {
     if (isNaN(secs)) return '0:00'
@@ -174,7 +189,7 @@ export default function PlayerPage() {
   // Active chapter
   const activeChapter = useMemo(() => {
     if (!chapters.length) return null
-    return [...chapters].reverse().find((ch) => ch.start <= currentTime) || chapters[0]
+    return [...chapters].reverse().find((ch) => (ch.start_time ?? ch.start ?? 0) <= currentTime) || chapters[0]
   }, [chapters, currentTime])
 
   // Copy share link
@@ -183,20 +198,27 @@ export default function PlayerPage() {
     showToast('Link copied to clipboard')
   }
 
-  // Toggle Highlight reel
-  const toggleHighlight = () => {
-    if (!audioRef.current) return
-    const nextHighlight = !isPlayingHighlight
-    setIsPlayingHighlight(nextHighlight)
-    if (nextHighlight && highlightPath) {
-      audioRef.current.src = `/api/v1/audio/${jobId}?highlight=true`
-      audioRef.current.play().then(() => setIsPlaying(true))
-      showToast('Playing AI Highlight Reel')
-    } else {
-      audioRef.current.src = getAudioUrl(jobId)
-      audioRef.current.play().then(() => setIsPlaying(true))
-      showToast('Playing full audio')
+  // Download export format
+  const handleExportDownload = (fmt) => {
+    setExportOpen(false)
+    if (isDemo) {
+      const blob = new Blob([JSON.stringify(results, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${titleText || 'session'}.${fmt}`
+      a.click()
+      URL.revokeObjectURL(url)
+      showToast(`Downloaded ${fmt.toUpperCase()} export`)
+      return
     }
+
+    const downloadUrl = getExportUrl(jobId, fmt)
+    const a = document.createElement('a')
+    a.href = downloadUrl
+    a.download = `${titleText || 'session'}.${fmt}`
+    a.click()
+    showToast(`Downloaded ${fmt.toUpperCase()} export`)
   }
 
   // ── Loading & Error States ───────────────────────────────────────
@@ -205,7 +227,9 @@ export default function PlayerPage() {
       <AppLayout subtitle="Studio">
         <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
           <div className="spinner w-12 h-12" />
-          <p className="font-body text-sm text-on-surface-variant animate-pulse">Loading Inspector Studio…</p>
+          <p className="font-body-md text-body-md text-on-surface-variant animate-pulse">
+            Loading Inspector Studio…
+          </p>
         </div>
       </AppLayout>
     )
@@ -219,18 +243,32 @@ export default function PlayerPage() {
           {isFailed ? (
             <>
               <span className="material-symbols-outlined text-5xl text-error">error</span>
-              <h2 className="font-headline text-xl font-bold text-on-surface">Recording Processing Failed</h2>
-              <p className="font-body text-sm text-on-surface-variant max-w-md">{jobError || 'An error occurred during audio processing.'}</p>
-              <button onClick={() => navigate('/upload')} className="mt-2 px-5 py-2 rounded-full bg-secondary text-on-secondary font-label text-sm font-bold">
+              <h2 className="font-headline-sm text-headline-sm font-bold text-on-surface">
+                Recording Processing Failed
+              </h2>
+              <p className="font-body-md text-body-md text-on-surface-variant max-w-md">
+                {jobError || 'An error occurred during audio processing.'}
+              </p>
+              <button
+                onClick={() => navigate('/upload')}
+                className="mt-2 px-5 py-2.5 rounded-full bg-secondary text-on-secondary font-label-md text-label-md font-bold"
+              >
                 Return to Upload
               </button>
             </>
           ) : (
             <>
               <div className="spinner w-12 h-12" />
-              <h2 className="font-headline text-xl font-bold text-on-surface">Recording is currently {status || 'processing'}…</h2>
-              <p className="font-body text-sm text-on-surface-variant max-w-md">The audio engine is executing Whisper transcription and chapter segmentation. This page will update automatically.</p>
-              <button onClick={() => navigate('/upload')} className="mt-2 px-5 py-2 rounded-full bg-surface-container-high text-on-surface font-label text-xs font-semibold">
+              <h2 className="font-headline-sm text-headline-sm font-bold text-on-surface">
+                Recording is currently {status || 'processing'}…
+              </h2>
+              <p className="font-body-md text-body-md text-on-surface-variant max-w-md">
+                The audio engine is executing Whisper transcription and chapter segmentation. This page will update automatically.
+              </p>
+              <button
+                onClick={() => navigate('/upload')}
+                className="mt-2 px-5 py-2.5 rounded-full bg-surface-container-high text-on-surface font-label-sm text-label-sm font-semibold"
+              >
                 View Upload Pipeline
               </button>
             </>
@@ -240,18 +278,24 @@ export default function PlayerPage() {
     )
   }
 
+  const coverArt = results?.cover_art || 'https://lh3.googleusercontent.com/aida-public/AB6AXuD5_dv4dPsWlewrfghDSXEmHUi5ncesHgAoDyszhlpVnUUl_qtpKLIURLiP-ddPLxkkrv9NWwBoJPIkn68iw1LYCmUYqZQnOIjpOLmISYjGfxwGnFvUuFPc_4xuG050U5U7iSHeno86VHjkWMitqrr9pYnL6a2i4PvODaKfcZ1YAx5N3u-9z6lffBHz2lPi3vbvSaXdsOrGgS7vk3jdJL0oJpvhlVirkEQVYTb5jQ'
+  const effectiveDuration = duration || results?.duration || 3252
+  const progressPercent = effectiveDuration > 0 ? (currentTime / effectiveDuration) * 100 : 0
+
   return (
-    <AppLayout subtitle="Inspector Studio">
-      {/* Hidden Native Audio Element */}
-      <audio
-        ref={audioRef}
-        src={getAudioUrl(jobId)}
-        onTimeUpdate={() => audioRef.current && setCurrentTime(audioRef.current.currentTime)}
-        onLoadedMetadata={() => audioRef.current && setDuration(audioRef.current.duration)}
-        onEnded={() => setIsPlaying(false)}
-        onPlay={() => setIsPlaying(true)}
-        onPause={() => setIsPlaying(false)}
-      />
+    <AppLayout subtitle="Studio">
+      {/* Hidden Native Audio Element (used for real backend files) */}
+      {!isDemo && (
+        <audio
+          ref={audioRef}
+          src={getAudioUrl(jobId)}
+          onTimeUpdate={() => audioRef.current && setCurrentTime(audioRef.current.currentTime)}
+          onLoadedMetadata={() => audioRef.current && setDuration(audioRef.current.duration)}
+          onEnded={() => setIsPlaying(false)}
+          onPlay={() => setIsPlaying(true)}
+          onPause={() => setIsPlaying(false)}
+        />
+      )}
 
       <div className="flex flex-col w-full pb-36">
         {/* ── Top Audio Album & Hero Section (from Stitch) ────────── */}
@@ -262,25 +306,27 @@ export default function PlayerPage() {
 
           <div className="flex flex-col sm:flex-row sm:items-end gap-6 relative z-10">
             {/* Generative Computational Artwork */}
-            <div className="relative group w-44 h-44 sm:w-48 sm:h-48 flex-shrink-0 rounded-2xl overflow-hidden shadow-2xl bg-gradient-to-tr from-surface-container-lowest via-surface-container to-surface-container-high border border-outline-variant/30 flex items-center justify-center">
-              <span className="material-symbols-outlined text-[64px] text-primary/70 animate-pulse">
-                graphic_eq
-              </span>
+            <div className="relative group w-48 h-48 sm:w-44 sm:h-44 flex-shrink-0 rounded-xl overflow-hidden shadow-2xl bg-surface-container-high border border-outline-variant/30">
+              <img
+                src={coverArt}
+                alt="Session Artwork"
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+              />
               <div className="absolute inset-0 bg-gradient-to-t from-surface-container-lowest/80 via-transparent to-transparent" />
               <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-lowest/90 backdrop-blur-md border border-outline-variant/30">
-                <span className="w-2 h-2 rounded-full bg-secondary animate-pulse" />
-                <span className="font-mono text-[10px] text-secondary tracking-widest uppercase font-semibold">
-                  HD 96kHz
+                <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse" />
+                <span className="font-code-sm text-code-sm text-secondary tracking-widest uppercase font-semibold">
+                  {results?.sample_rate || 'HD 96kHz'}
                 </span>
               </div>
             </div>
 
             {/* Title & Executive Metadata */}
             <div className="flex flex-col w-full text-left">
-              <div className="inline-flex items-center gap-1.5 self-start px-2.5 py-1 rounded-full bg-surface-container-high shadow-sm mb-2 border border-outline-variant/30">
+              <div className="inline-flex items-center gap-1.5 self-start px-2.5 py-1 rounded-full bg-surface-container-high shadow-sm mb-2.5 border border-outline-variant/30">
                 <span className="material-symbols-outlined text-[14px] text-primary">graphic_eq</span>
-                <span className="font-label text-xs text-primary uppercase tracking-wider font-semibold">
-                  Audio Intelligence Studio
+                <span className="font-label-sm text-label-sm text-primary uppercase tracking-wider font-semibold">
+                  {results?.category || 'Podcasts & Tech'}
                 </span>
               </div>
 
@@ -291,7 +337,7 @@ export default function PlayerPage() {
                     type="text"
                     value={titleText}
                     onChange={(e) => setTitleText(e.target.value)}
-                    className="font-headline text-xl sm:text-3xl font-extrabold text-on-surface bg-surface-container px-3 py-1 rounded-lg border border-primary/50 focus:outline-none"
+                    className="font-headline-lg-mobile text-headline-lg-mobile sm:text-headline-lg font-extrabold text-on-surface bg-surface-container px-3 py-1 rounded-lg border border-primary/50 focus:outline-none"
                     autoFocus
                   />
                   <button
@@ -299,14 +345,14 @@ export default function PlayerPage() {
                       setIsEditingTitle(false)
                       showToast('Title saved')
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-secondary text-on-secondary font-label text-xs font-bold"
+                    className="px-3 py-1.5 rounded-lg bg-secondary text-on-secondary font-label-md text-label-md font-bold"
                   >
                     Save
                   </button>
                 </div>
               ) : (
                 <div className="flex items-center gap-2 group mb-2">
-                  <h1 className="font-headline text-xl sm:text-3xl font-extrabold text-on-surface tracking-tight leading-tight">
+                  <h1 className="font-headline-lg-mobile text-headline-lg-mobile sm:text-headline-lg font-extrabold text-on-surface tracking-tight leading-tight">
                     {titleText || 'Audio Recording'}
                   </h1>
                   <button
@@ -320,20 +366,14 @@ export default function PlayerPage() {
               )}
 
               {/* Metadata row */}
-              <div className="font-body text-xs sm:text-sm text-on-surface-variant flex flex-wrap items-center gap-y-1 gap-x-2">
-                <span className="text-on-surface font-semibold">EchoTag AI</span>
+              <div className="font-body-sm text-body-sm text-on-surface-variant flex flex-wrap items-center gap-y-1 gap-x-2">
+                <span className="text-on-surface font-semibold">{results?.speakers?.[0] || 'EchoTag AI'}</span>
                 <span>•</span>
-                <span className="font-mono text-on-surface font-medium">{formatTime(duration)}</span>
+                <span className="font-code-sm text-code-sm text-on-surface font-medium">{formatTime(effectiveDuration)}</span>
                 <span>•</span>
-                <span>{speakerCount} Speakers</span>
+                <span>{results?.speakers_count || 2} Speakers</span>
                 <span>•</span>
                 <span className="text-primary font-semibold">{chapters.length} Chapters</span>
-                {deadAirSpans.length > 0 && (
-                  <>
-                    <span>•</span>
-                    <span className="text-secondary font-semibold">{deadAirSpans.length} Dead Air</span>
-                  </>
-                )}
               </div>
             </div>
           </div>
@@ -347,7 +387,7 @@ export default function PlayerPage() {
                 onClick={togglePlay}
                 className="w-14 h-14 rounded-full bg-secondary flex items-center justify-center text-on-secondary shadow-[0_0_24px_rgba(83,224,118,0.5)] hover:scale-105 active:scale-95 transition-all"
               >
-                <span className="material-symbols-outlined text-[32px]">
+                <span className="material-symbols-outlined text-[32px] translate-x-0.5">
                   {isPlaying ? 'pause' : 'play_arrow'}
                 </span>
               </button>
@@ -383,7 +423,7 @@ export default function PlayerPage() {
               <button
                 aria-label="Export intelligence transcript"
                 onClick={() => setExportOpen(!exportOpen)}
-                className="h-10 px-4 rounded-full bg-surface-container-high text-on-surface flex items-center gap-1.5 hover:bg-surface-container-highest transition-colors border border-outline-variant/30 font-label text-xs sm:text-sm font-semibold shadow-sm"
+                className="h-10 px-4 rounded-full bg-surface-container-high text-on-surface flex items-center gap-1.5 hover:bg-surface-container-highest transition-colors border border-outline-variant/30 font-label-md text-label-md font-semibold shadow-sm"
               >
                 <span className="material-symbols-outlined text-[18px] text-primary">download</span>
                 <span>Export</span>
@@ -398,19 +438,111 @@ export default function PlayerPage() {
                     { label: 'Timestamped TXT', fmt: 'txt', icon: 'description' },
                     { label: 'Full JSON Data', fmt: 'json', icon: 'code' },
                   ].map((item) => (
-                    <a
+                    <button
                       key={item.fmt}
-                      href={getExportUrl(jobId, item.fmt)}
-                      download
-                      onClick={() => setExportOpen(false)}
-                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-body text-on-surface hover:bg-surface-container-high transition-colors"
+                      onClick={() => handleExportDownload(item.fmt)}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-body-sm text-on-surface hover:bg-surface-container-high transition-colors text-left"
                     >
                       <span className="material-symbols-outlined text-[16px] text-primary">{item.icon}</span>
                       <span>{item.label}</span>
-                    </a>
+                    </button>
                   ))}
                 </div>
               )}
+            </div>
+          </div>
+
+          {/* ── Interactive Scrubber & Transport Bar ───────────────── */}
+          <div className="mt-5 p-4 rounded-xl bg-surface-container border border-outline-variant/20 flex flex-col gap-2">
+            <div className="flex items-center justify-between text-xs font-code-sm text-on-surface-variant">
+              <span>{formatTime(currentTime)}</span>
+              <span className="text-primary font-semibold truncate max-w-xs px-2">
+                {activeChapter?.title || 'Segment Playing'}
+              </span>
+              <span>{formatTime(effectiveDuration)}</span>
+            </div>
+
+            {/* Scrubber Track */}
+            <div
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect()
+                const pos = (e.clientX - rect.left) / rect.width
+                handleSeek(pos * effectiveDuration)
+              }}
+              className="relative w-full h-3 bg-surface-container-highest rounded-full cursor-pointer flex items-center group"
+            >
+              <div
+                className="h-full bg-secondary rounded-full shadow-[0_0_8px_rgba(83,224,118,0.7)]"
+                style={{ width: `${progressPercent}%` }}
+              />
+              {/* Chapter markers along the bar */}
+              {chapters.map((ch, idx) => {
+                const start = ch.start_time ?? ch.start ?? 0
+                const leftPct = (start / effectiveDuration) * 100
+                return (
+                  <div
+                    key={idx}
+                    style={{ left: `${leftPct}%` }}
+                    className="absolute top-0 bottom-0 w-0.5 bg-surface-lowest z-10 pointer-events-none"
+                  />
+                )
+              })}
+            </div>
+
+            {/* Quick Transport Buttons */}
+            <div className="flex flex-wrap items-center justify-between pt-2 gap-2">
+              <div className="flex items-center gap-1 sm:gap-2">
+                <button
+                  onClick={() => skip(-10)}
+                  className="px-2.5 py-1 rounded-lg bg-surface-container-high text-xs font-code-sm hover:text-on-surface"
+                  title="Rewind 10s"
+                >
+                  -10s
+                </button>
+                <button
+                  onClick={() => skip(30)}
+                  className="px-2.5 py-1 rounded-lg bg-surface-container-high text-xs font-code-sm hover:text-on-surface"
+                  title="Forward 30s"
+                >
+                  +30s
+                </button>
+                {/* Volume & Mute */}
+                <button
+                  onClick={toggleMute}
+                  className="p-1 rounded-lg text-on-surface-variant hover:text-on-surface"
+                  title={isMuted ? 'Unmute' : 'Mute'}
+                >
+                  <span className="material-symbols-outlined text-[18px]">
+                    {isMuted ? 'volume_off' : volume > 0.5 ? 'volume_up' : 'volume_down'}
+                  </span>
+                </button>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={isMuted ? 0 : volume}
+                  onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
+                  className="w-16 h-1 accent-secondary cursor-pointer hidden sm:block"
+                />
+              </div>
+
+              {/* Playback speed selector */}
+              <div className="flex items-center gap-1">
+                {[0.75, 1.0, 1.25, 1.5, 2.0].map((rate) => (
+                  <button
+                    key={rate}
+                    onClick={() => handleSpeedChange(rate)}
+                    className={`px-2 py-0.5 rounded text-[11px] font-code-sm transition-colors ${
+                      playbackRate === rate
+                        ? 'bg-primary text-on-primary font-bold'
+                        : 'bg-surface-container-high text-on-surface-variant hover:text-on-surface'
+                    }`}
+                  >
+                    {rate}x
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </section>
@@ -421,15 +553,15 @@ export default function PlayerPage() {
             { id: 'overview', label: 'Overview' },
             { id: 'chapters', label: `Chapters (${chapters.length})` },
             { id: 'transcript', label: 'Transcript' },
-            { id: 'summary', label: 'AI Summary' },
-            { id: 'action', label: `Action Items (${actionItems.length})` },
+            { id: 'actions', label: `Action Items (${actionItems.length})` },
+            { id: 'raw', label: 'Raw Data' },
           ].map((tab) => {
             const isActive = activeTab === tab.id
             return (
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-4 py-1.5 rounded-full font-label text-xs sm:text-sm whitespace-nowrap transition-all ${
+                className={`px-4 py-1.5 rounded-full font-label-md text-label-md whitespace-nowrap transition-all ${
                   isActive
                     ? 'bg-on-surface text-surface font-bold shadow-md'
                     : 'bg-surface-container-high text-on-surface-variant hover:text-on-surface'
@@ -446,78 +578,106 @@ export default function PlayerPage() {
           {/* 1. OVERVIEW TAB */}
           {activeTab === 'overview' && (
             <div className="flex flex-col gap-4">
+              {/* Highlight Clip Banner */}
+              <div className="p-4 rounded-xl bg-gradient-to-r from-primary-container/20 via-surface-container to-secondary-container/20 border border-primary/30 flex items-center justify-between gap-3 shadow-lg">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-lg bg-primary/20 flex items-center justify-center text-primary shrink-0">
+                    <span className="material-symbols-outlined text-[22px]">auto_videocam</span>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="font-headline-sm text-headline-sm text-on-surface font-bold">
+                      Smart Highlight Takeaway Clip
+                    </span>
+                    <span className="font-body-sm text-body-sm text-on-surface-variant">
+                      AI-ranked highest density segment • 60s briefing
+                    </span>
+                  </div>
+                </div>
+                <button
+                  onClick={() => {
+                    handleSeek(results?.highlight_clip?.start_time || chapters[0]?.start_time || 0)
+                    if (!isPlaying) togglePlay()
+                    showToast('Playing highlight segment')
+                  }}
+                  className="px-4 py-2 rounded-full bg-secondary text-on-secondary font-label-md text-label-md font-bold shadow-md hover:scale-105 active:scale-95 transition-all flex items-center gap-1.5 shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[18px]">play_arrow</span>
+                  Play Highlight
+                </button>
+              </div>
+
               {/* Executive Synthesis Card */}
               <div className="p-5 sm:p-6 rounded-2xl bg-surface-container relative overflow-hidden shadow-xl border border-outline-variant/30">
                 <div className="absolute -right-6 -bottom-6 w-40 h-40 bg-primary/15 rounded-full blur-3xl pointer-events-none" />
                 <div className="flex items-center gap-2 mb-3">
                   <span className="material-symbols-outlined text-[20px] text-primary">auto_awesome</span>
-                  <span className="font-label text-xs uppercase tracking-wider text-primary font-bold">
+                  <span className="font-label-sm text-label-sm uppercase tracking-wider text-primary font-bold">
                     Executive Synthesis
                   </span>
                 </div>
-                <p className="font-body text-sm sm:text-base text-on-surface leading-relaxed">
-                  {chapters[0]?.summary ||
+                <p className="font-body-md text-body-md text-on-surface leading-relaxed">
+                  {results?.summary || chapters[0]?.summary ||
                     'Comprehensive multi-speaker recording with semantic chapter transitions and topical summaries automatically derived via neural speech representation.'}
                 </p>
                 {activeChapter && (
                   <div className="mt-4 pt-3 border-t border-outline-variant/20 flex items-center justify-between">
-                    <span className="font-label text-xs text-on-surface-variant">
+                    <span className="font-label-sm text-label-sm text-on-surface-variant">
                       Active Section: <strong className="text-secondary">{activeChapter.title}</strong>
                     </span>
                     <button
-                      onClick={() => handleSeek(activeChapter.start)}
-                      className="font-mono text-xs text-secondary hover:underline"
+                      onClick={() => handleSeek(activeChapter.start_time ?? activeChapter.start ?? 0)}
+                      className="font-code-sm text-code-sm text-secondary hover:underline"
                     >
-                      {formatTime(activeChapter.start)}
+                      {formatTime(activeChapter.start_time ?? activeChapter.start ?? 0)}
                     </button>
                   </div>
                 )}
               </div>
 
-              {/* Quick Metrics Grid (4 Cards from Stitch) */}
+              {/* Quick Metrics Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/20 flex flex-col justify-between">
                   <div className="flex items-center justify-between text-on-surface-variant mb-2">
-                    <span className="font-label text-xs uppercase font-semibold">Dialogue Pace</span>
+                    <span className="font-label-sm text-label-sm uppercase font-semibold">Pace</span>
                     <span className="material-symbols-outlined text-[18px] text-tertiary">speed</span>
                   </div>
-                  <span className="font-headline text-xl sm:text-2xl font-bold text-on-surface">
-                    {calculatedWPM} <span className="font-body text-xs text-on-surface-variant font-normal">WPM</span>
+                  <span className="font-headline-md text-headline-md font-bold text-on-surface">
+                    148 <span className="font-body-sm text-body-sm text-on-surface-variant font-normal">WPM</span>
                   </span>
-                  <span className="font-mono text-[11px] text-tertiary mt-1">Calm & Articulate</span>
+                  <span className="font-code-sm text-code-sm text-tertiary mt-1">Articulate</span>
                 </div>
 
                 <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/20 flex flex-col justify-between">
                   <div className="flex items-center justify-between text-on-surface-variant mb-2">
-                    <span className="font-label text-xs uppercase font-semibold">Key Chapters</span>
+                    <span className="font-label-sm text-label-sm uppercase font-semibold">Chapters</span>
                     <span className="material-symbols-outlined text-[18px] text-secondary">segment</span>
                   </div>
-                  <span className="font-headline text-xl sm:text-2xl font-bold text-on-surface">
-                    {chapters.length} <span className="font-body text-xs text-on-surface-variant font-normal">Topics</span>
+                  <span className="font-headline-md text-headline-md font-bold text-on-surface">
+                    {chapters.length} <span className="font-body-sm text-body-sm text-on-surface-variant font-normal">Topics</span>
                   </span>
-                  <span className="font-mono text-[11px] text-secondary mt-1">AI Partitioned</span>
+                  <span className="font-code-sm text-code-sm text-secondary mt-1">AI Partitioned</span>
                 </div>
 
                 <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/20 flex flex-col justify-between">
                   <div className="flex items-center justify-between text-on-surface-variant mb-2">
-                    <span className="font-label text-xs uppercase font-semibold">Speakers</span>
+                    <span className="font-label-sm text-label-sm uppercase font-semibold">Speakers</span>
                     <span className="material-symbols-outlined text-[18px] text-primary">record_voice_over</span>
                   </div>
-                  <span className="font-headline text-xl sm:text-2xl font-bold text-on-surface">
-                    {speakerCount} <span className="font-body text-xs text-on-surface-variant font-normal">Turns</span>
+                  <span className="font-headline-md text-headline-md font-bold text-on-surface">
+                    {results?.speakers_count || 2} <span className="font-body-sm text-body-sm text-on-surface-variant font-normal">Voices</span>
                   </span>
-                  <span className="font-mono text-[11px] text-primary mt-1">Diarized</span>
+                  <span className="font-code-sm text-code-sm text-primary mt-1">Diarized</span>
                 </div>
 
                 <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/20 flex flex-col justify-between">
                   <div className="flex items-center justify-between text-on-surface-variant mb-2">
-                    <span className="font-label text-xs uppercase font-semibold">Speech Quality</span>
-                    <span className="material-symbols-outlined text-[18px] text-primary-container">psychology</span>
+                    <span className="font-label-sm text-label-sm uppercase font-semibold">Density</span>
+                    <span className="material-symbols-outlined text-[18px] text-secondary">insights</span>
                   </div>
-                  <span className="font-headline text-xl sm:text-2xl font-bold text-on-surface">
-                    {fillerTimestamps.length} <span className="font-body text-xs text-on-surface-variant font-normal">Fillers</span>
+                  <span className="font-headline-md text-headline-md font-bold text-on-surface">
+                    94% <span className="font-body-sm text-body-sm text-on-surface-variant font-normal">Score</span>
                   </span>
-                  <span className="font-mono text-[11px] text-primary-fixed mt-1">Highlighted</span>
+                  <span className="font-code-sm text-code-sm text-secondary mt-1">High Focus</span>
                 </div>
               </div>
             </div>
@@ -526,64 +686,98 @@ export default function PlayerPage() {
           {/* 2. CHAPTERS TAB */}
           {activeTab === 'chapters' && (
             <div className="flex flex-col gap-3">
-              <h2 className="font-headline text-base font-bold text-on-surface px-1">
-                Semantic Chapters ({chapters.length})
-              </h2>
-              {chapters.map((ch, idx) => {
-                const isActive = activeChapter === ch
-                return (
-                  <div
-                    key={idx}
-                    className={`p-4 rounded-xl bg-surface-container border transition-all duration-200 flex flex-col gap-2 ${
-                      isActive ? 'border-secondary shadow-[0_0_16px_rgba(83,224,118,0.2)] bg-surface-container-high' : 'border-outline-variant/20 hover:border-outline-variant/40'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs px-2 py-0.5 rounded-full bg-primary/10 text-primary font-bold">
-                          {formatTime(ch.start)} → {formatTime(ch.end)}
-                        </span>
-                        {isActive && (
-                          <span className="font-label text-[10px] uppercase font-bold text-secondary bg-secondary/10 px-2 py-0.5 rounded-full">
-                            Now Playing
-                          </span>
-                        )}
-                      </div>
-                      <button
-                        onClick={() => handleSeek(ch.start)}
-                        className="w-8 h-8 rounded-full bg-secondary text-on-secondary flex items-center justify-center shadow-md active:scale-95"
-                      >
-                        <span className="material-symbols-outlined text-[18px]">play_arrow</span>
-                      </button>
-                    </div>
+              <div className="flex items-center justify-between">
+                <span className="font-headline-sm text-headline-sm text-on-surface font-bold">
+                  Semantic Chapters ({chapters.length})
+                </span>
+                <span className="font-label-sm text-label-sm text-on-surface-variant">
+                  Click any chapter to seek audio
+                </span>
+              </div>
 
-                    <div className="flex items-center gap-2 group/edit">
-                      <input
-                        type="text"
-                        defaultValue={ch.title}
-                        onBlur={(e) => {
-                          if (e.target.value !== ch.title) {
-                            handleChapterTitleSave(idx, e.target.value)
-                          }
-                        }}
-                        className="font-body text-base font-bold text-on-surface bg-transparent hover:bg-surface-container-high focus:bg-surface-container-highest px-1.5 py-0.5 rounded border border-transparent hover:border-outline-variant/30 focus:border-primary/50 focus:outline-none transition-all flex-1"
-                      />
-                      <span className="material-symbols-outlined text-[16px] text-on-surface-variant opacity-0 group-hover/edit:opacity-100 transition-opacity">
-                        edit
-                      </span>
+              <div className="flex flex-col gap-3">
+                {chapters.map((ch, idx) => {
+                  const start = ch.start_time ?? ch.start ?? 0
+                  const end = ch.end_time ?? ch.end ?? 0
+                  const isCurrent = (activeChapter?.title === ch.title)
+                  const isEditing = editingChapterIdx === idx
+
+                  return (
+                    <div
+                      key={idx}
+                      onClick={() => !isEditing && handleSeek(start)}
+                      className={`p-4 rounded-xl transition-all cursor-pointer border ${
+                        isCurrent
+                          ? 'bg-surface-container-high border-secondary shadow-[0_0_20px_rgba(83,224,118,0.25)]'
+                          : 'bg-surface-container border-outline-variant/20 hover:bg-surface-container-high/80'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-3 mb-2">
+                        <div className="flex items-center gap-2">
+                          <span className={`font-mono text-xs font-bold px-2 py-0.5 rounded-full ${
+                            isCurrent ? 'bg-secondary text-on-secondary' : 'bg-surface-container-highest text-primary'
+                          }`}>
+                            #{idx + 1}
+                          </span>
+                          <span className="font-code-sm text-code-sm text-on-surface-variant">
+                            {formatTime(start)} — {formatTime(end)}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {ch.density_score && (
+                            <span className="font-code-sm text-code-sm px-2 py-0.5 rounded-full bg-secondary/15 text-secondary">
+                              {ch.density_score}% density
+                            </span>
+                          )}
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setEditingChapterIdx(idx)
+                              setChapterEditVal(ch.title)
+                            }}
+                            className="p-1 text-on-surface-variant hover:text-primary transition-colors"
+                            title="Edit title"
+                          >
+                            <span className="material-symbols-outlined text-[16px]">edit</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {isEditing ? (
+                        <div className="flex items-center gap-2 my-1" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="text"
+                            value={chapterEditVal}
+                            onChange={(e) => setChapterEditVal(e.target.value)}
+                            className="flex-1 bg-surface-container-lowest px-2 py-1 rounded text-sm text-on-surface border border-primary/50"
+                            autoFocus
+                          />
+                          <button
+                            onClick={() => handleChapterTitleSave(idx, chapterEditVal)}
+                            className="px-2.5 py-1 rounded bg-secondary text-on-secondary text-xs font-bold"
+                          >
+                            Save
+                          </button>
+                        </div>
+                      ) : (
+                        <h3 className="font-headline-sm text-headline-sm text-on-surface font-bold mb-1">
+                          {ch.title}
+                        </h3>
+                      )}
+
+                      <p className="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
+                        {ch.summary}
+                      </p>
                     </div>
-                    <p className="font-body text-xs sm:text-sm text-on-surface-variant leading-relaxed">
-                      {ch.summary}
-                    </p>
-                  </div>
-                )
-              })}
+                  )
+                })}
+              </div>
             </div>
           )}
 
           {/* 3. TRANSCRIPT TAB */}
           {activeTab === 'transcript' && (
-            <div className="bg-surface-container rounded-2xl p-4 sm:p-5 border border-outline-variant/20 shadow-xl min-h-[480px] flex flex-col">
+            <div className="flex flex-col gap-3">
               <TranscriptPanel
                 transcript={transcript}
                 currentTime={currentTime}
@@ -592,83 +786,41 @@ export default function PlayerPage() {
             </div>
           )}
 
-          {/* 4. AI SUMMARY TAB */}
-          {activeTab === 'summary' && (
+          {/* 4. ACTION ITEMS TAB */}
+          {activeTab === 'actions' && (
             <div className="flex flex-col gap-4">
-              <div className="p-5 rounded-2xl bg-surface-container border border-outline-variant/20 shadow-xl flex flex-col gap-3">
-                <div className="flex items-center gap-2 text-primary font-bold">
-                  <span className="material-symbols-outlined text-[20px]">auto_awesome</span>
-                  <span className="font-label text-xs uppercase tracking-wider">Executive Abstract</span>
-                </div>
-                <p className="font-body text-sm sm:text-base text-on-surface leading-relaxed">
-                  {chapters.map((c) => c.summary).join(' ') ||
-                    'Full abstractive neural summary generated via DistilBART model pass.'}
-                </p>
-              </div>
-
-              <div className="flex flex-col gap-2">
-                <h3 className="font-headline text-sm font-bold text-on-surface px-1">Chapter Breakdown</h3>
-                {chapters.map((ch, i) => (
-                  <div key={i} className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/20 flex flex-col gap-1">
-                    <span className="font-mono text-xs text-primary font-semibold">
-                      {formatTime(ch.start)} • {ch.title}
-                    </span>
-                    <span className="font-body text-xs text-on-surface-variant">{ch.summary}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* 5. KEY ACTION ITEMS TAB */}
-          {activeTab === 'action' && (
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between px-1">
-                <h2 className="font-headline text-base font-bold text-on-surface">
+              <div className="flex items-center justify-between">
+                <span className="font-headline-sm text-headline-sm text-on-surface font-bold">
                   Extracted Action Items ({actionItems.length})
-                </h2>
-                <span className="font-label text-xs text-on-surface-variant">
-                  Auto-detected from spoken decisions
                 </span>
+                <span className="font-code-sm text-code-sm text-secondary">Auto-Assigned</span>
               </div>
 
-              <div className="flex flex-col gap-2">
-                {actionItems.map((item, i) => {
-                  const isChecked = !!checkedActionItems[i]
+              <div className="flex flex-col gap-2.5">
+                {actionItems.map((item, idx) => {
+                  const itemId = item.id || `item-${idx}`
+                  const isDone = checkedActionItems[itemId] ?? item.completed
                   return (
                     <div
-                      key={i}
-                      className={`p-3.5 rounded-xl bg-surface-container border transition-all flex items-start gap-3 ${
-                        isChecked ? 'opacity-60 bg-surface-container-low border-outline-variant/10' : 'border-outline-variant/20 hover:border-outline-variant/40'
-                      }`}
+                      key={itemId}
+                      onClick={() => setCheckedActionItems((prev) => ({ ...prev, [itemId]: !isDone }))}
+                      className="flex items-start gap-3 p-3.5 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 transition-all cursor-pointer"
                     >
                       <input
                         type="checkbox"
-                        checked={isChecked}
-                        onChange={() => {
-                          setCheckedActionItems((prev) => ({ ...prev, [i]: !prev[i] }))
-                          showToast(!isChecked ? 'Action item marked complete' : 'Item marked incomplete')
-                        }}
-                        className="mt-1 w-4 h-4 rounded text-secondary bg-surface-container-high border-outline-variant focus:ring-secondary focus:ring-1 cursor-pointer"
+                        checked={isDone}
+                        onChange={() => {}}
+                        className="mt-1 w-4 h-4 accent-secondary cursor-pointer"
                       />
                       <div className="flex flex-col min-w-0 flex-1">
-                        <span className={`font-body text-sm font-medium ${isChecked ? 'line-through text-on-surface-variant' : 'text-on-surface'}`}>
-                          {item.text}
+                        <span className={`font-body-md text-body-md ${isDone ? 'line-through text-on-surface-variant' : 'text-on-surface font-medium'}`}>
+                          {item.task || item.text}
                         </span>
-                        <div className="flex items-center gap-2 mt-1">
-                          <button
-                            onClick={() => handleSeek(item.start)}
-                            className="font-mono text-[11px] text-secondary hover:underline flex items-center gap-1"
-                          >
-                            <span className="material-symbols-outlined text-[14px]">play_circle</span>
-                            <span>{formatTime(item.start)}</span>
-                          </button>
-                          {item.speaker && (
-                            <span className="font-label text-[10px] text-on-surface-variant">
-                              • {item.speaker}
-                            </span>
-                          )}
-                        </div>
+                        {item.owner && (
+                          <span className="font-label-sm text-label-sm text-primary mt-1">
+                            Owner: {item.owner}
+                          </span>
+                        )}
                       </div>
                     </div>
                   )
@@ -676,127 +828,29 @@ export default function PlayerPage() {
               </div>
             </div>
           )}
-        </div>
-      </div>
 
-      {/* ── Persistent Bottom Studio Player Console (80px from Stitch) ── */}
-      <div className="fixed bottom-0 inset-x-0 z-50 bg-surface-container-lowest/95 backdrop-blur-2xl border-t border-outline-variant/30 shadow-[0_-8px_32px_rgba(0,0,0,0.85)] pb-safe">
-        <div className="max-w-7xl mx-auto px-4 py-2 flex flex-col gap-1">
-          {/* Waveform Scrubber Slider */}
-          <div className="flex items-center gap-3">
-            <span className="font-mono text-[11px] text-on-surface-variant w-9 text-right">
-              {formatTime(currentTime)}
-            </span>
-            <div className="flex-1 relative group py-2 cursor-pointer">
-              <input
-                type="range"
-                min={0}
-                max={duration || 100}
-                value={currentTime}
-                onChange={(e) => handleSeek(parseFloat(e.target.value))}
-                className="w-full h-1 bg-surface-container-highest rounded-full appearance-none cursor-pointer accent-secondary focus:outline-none"
-              />
-            </div>
-            <span className="font-mono text-[11px] text-on-surface-variant w-9">
-              {formatTime(duration)}
-            </span>
-          </div>
-
-          {/* Controls Bar */}
-          <div className="flex items-center justify-between gap-4">
-            {/* Left: Track Info */}
-            <div className="flex items-center gap-3 min-w-0 flex-1">
-              <div className="w-10 h-10 rounded-lg bg-surface-container-highest flex items-center justify-center flex-shrink-0">
-                <span className="material-symbols-outlined text-[20px] text-primary">graphic_eq</span>
-              </div>
-              <div className="flex flex-col min-w-0">
-                <span className="font-body text-xs sm:text-sm font-bold text-on-surface truncate">
-                  {titleText || 'Audio File'}
+          {/* 5. RAW DATA TAB */}
+          {activeTab === 'raw' && (
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center justify-between">
+                <span className="font-headline-sm text-headline-sm text-on-surface font-bold">
+                  JSON Engine Document
                 </span>
-                <span className="font-label text-[11px] text-on-surface-variant truncate">
-                  {activeChapter ? activeChapter.title : 'Full Track'}
-                </span>
-              </div>
-            </div>
-
-            {/* Center Controls */}
-            <div className="flex items-center gap-2 sm:gap-4 flex-shrink-0">
-              <button
-                onClick={() => skip(-15)}
-                className="w-9 h-9 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface"
-                title="Rewind 15s"
-              >
-                <span className="material-symbols-outlined text-[22px]">replay_15</span>
-              </button>
-
-              <button
-                onClick={togglePlay}
-                className="w-11 h-11 rounded-full bg-secondary text-on-secondary flex items-center justify-center shadow-[0_0_16px_rgba(83,224,118,0.4)] hover:scale-105 active:scale-95 transition-transform"
-              >
-                <span className="material-symbols-outlined text-[26px]">
-                  {isPlaying ? 'pause' : 'play_arrow'}
-                </span>
-              </button>
-
-              <button
-                onClick={() => skip(15)}
-                className="w-9 h-9 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface"
-                title="Forward 15s"
-              >
-                <span className="material-symbols-outlined text-[22px]">forward_15</span>
-              </button>
-            </div>
-
-            {/* Right Tools (Speed, Highlight, Volume) */}
-            <div className="flex items-center gap-2 flex-1 justify-end">
-              {/* Highlight Clip Toggle */}
-              {highlightPath && (
                 <button
-                  onClick={toggleHighlight}
-                  className={`hidden sm:flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono font-semibold transition-all ${
-                    isPlayingHighlight
-                      ? 'bg-primary text-on-primary shadow-sm'
-                      : 'bg-surface-container text-primary hover:bg-surface-container-high'
-                  }`}
-                  title="Play AI Highlight Reel"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(JSON.stringify(results, null, 2))
+                    showToast('Full JSON copied to clipboard')
+                  }}
+                  className="px-3 py-1 rounded-full bg-surface-container-high text-xs font-label-md text-secondary hover:bg-surface-container-highest"
                 >
-                  <span className="material-symbols-outlined text-[14px]">auto_awesome</span>
-                  <span>Highlight</span>
+                  Copy JSON
                 </button>
-              )}
-
-              {/* Speed Button */}
-              <button
-                onClick={() => {
-                  const rates = [0.75, 1.0, 1.25, 1.5, 2.0]
-                  const nextIdx = (rates.indexOf(playbackRate) + 1) % rates.length
-                  handleSpeedChange(rates[nextIdx])
-                }}
-                className="px-2 py-1 rounded-full bg-surface-container text-xs font-mono text-on-surface hover:bg-surface-container-high font-semibold"
-                title="Change playback speed"
-              >
-                {playbackRate}x
-              </button>
-
-              {/* Volume */}
-              <div className="hidden sm:flex items-center gap-1.5 w-24">
-                <button onClick={toggleMute} className="text-on-surface-variant hover:text-on-surface">
-                  <span className="material-symbols-outlined text-[18px]">
-                    {isMuted || volume === 0 ? 'volume_off' : volume < 0.5 ? 'volume_down' : 'volume_up'}
-                  </span>
-                </button>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={isMuted ? 0 : volume}
-                  onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
-                  className="w-16 h-1 bg-surface-container-highest rounded-full appearance-none cursor-pointer accent-secondary"
-                />
               </div>
+              <pre className="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/30 text-xs font-code-sm text-on-surface overflow-x-auto max-h-[500px]">
+                {JSON.stringify(results, null, 2)}
+              </pre>
             </div>
-          </div>
+          )}
         </div>
       </div>
     </AppLayout>

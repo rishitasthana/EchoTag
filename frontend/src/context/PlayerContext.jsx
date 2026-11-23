@@ -1,5 +1,6 @@
-import React, { useState, useRef, useCallback } from 'react'
+import React, { useState, useRef, useCallback, useEffect } from 'react'
 import { getAudioUrl, getResults } from '../api/client'
+import { DEMO_SESSIONS } from '../data/demoData'
 import { PlayerContext } from './PlayerContextInstance'
 
 export function PlayerProvider({ children }) {
@@ -9,29 +10,71 @@ export function PlayerProvider({ children }) {
   const [duration, setDuration] = useState(0)
   const [playbackRate, setPlaybackRate] = useState(1.0)
   const [volume, setVolume] = useState(1.0)
+  const [isMuted, setIsMuted] = useState(false)
   const [trackMeta, setTrackMeta] = useState(null)
   const [toastMessage, setToastMessage] = useState(null)
+
   const audioRef = useRef(null)
   const toastTimeoutRef = useRef(null)
+  const synthTimerRef = useRef(null)
+  const isDemoRef = useRef(false)
 
   const showToast = useCallback((msg) => {
     setToastMessage(msg)
     if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current)
     toastTimeoutRef.current = setTimeout(() => {
       setToastMessage(null)
-    }, 2500)
+    }, 2800)
   }, [])
+
+  // ── Synthetic playback timer for demo tracks ───────────────
+  useEffect(() => {
+    if (isDemoRef.current && isPlaying) {
+      synthTimerRef.current = setInterval(() => {
+        setCurrentTime((prev) => {
+          setDuration((d) => {
+            const maxD = d || 3252
+            if (prev >= maxD) {
+              setIsPlaying(false)
+              return maxD
+            }
+            return maxD
+          })
+          return prev + 1 * playbackRate
+        })
+      }, 1000)
+    } else {
+      if (synthTimerRef.current) clearInterval(synthTimerRef.current)
+    }
+    return () => {
+      if (synthTimerRef.current) clearInterval(synthTimerRef.current)
+    }
+  }, [isPlaying, playbackRate])
 
   const loadTrack = useCallback(async (jobId, fallbackMeta = {}) => {
     try {
       setCurrentJobId(jobId)
-      // Attempt to fetch full job metadata if available
+      setCurrentTime(0)
+
+      // ── Handle Curated Demo Track ───────────────────────────
+      if (DEMO_SESSIONS[jobId]) {
+        isDemoRef.current = true
+        const demo = DEMO_SESSIONS[jobId]
+        setTrackMeta({ ...demo, ...fallbackMeta })
+        setDuration(demo.duration || 3252)
+        setIsPlaying(true)
+        showToast(`Loaded: ${demo.title}`)
+        return
+      }
+
+      // ── Handle Real Backend Upload Track ────────────────────
+      isDemoRef.current = false
       let meta = { ...fallbackMeta }
       try {
         const fullJob = await getResults(jobId)
         if (fullJob) {
           meta = {
-            title: fullJob.filename || 'Audio Recording',
+            title: fullJob.filename ? fullJob.filename.replace(/\.[^/.]+$/, '') : 'Audio Recording',
             filename: fullJob.filename,
             chapters: fullJob.chapters || [],
             transcript: fullJob.transcript || [],
@@ -39,7 +82,7 @@ export function PlayerProvider({ children }) {
           }
         }
       } catch {
-        // Fallback meta used if results not ready
+        // Results not yet available
       }
       setTrackMeta(meta)
 
@@ -47,7 +90,12 @@ export function PlayerProvider({ children }) {
         audioRef.current.src = getAudioUrl(jobId)
         audioRef.current.playbackRate = playbackRate
         audioRef.current.volume = volume
-        audioRef.current.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false))
+        audioRef.current.play()
+          .then(() => setIsPlaying(true))
+          .catch((err) => {
+            console.warn('[PlayerContext] Autoplay blocked or stream pending:', err)
+            setIsPlaying(false)
+          })
       }
     } catch (err) {
       console.error('[PlayerContext] Failed to load track:', err)
@@ -56,42 +104,55 @@ export function PlayerProvider({ children }) {
   }, [playbackRate, volume, showToast])
 
   const togglePlay = useCallback(() => {
-    if (!audioRef.current || !currentJobId) return
+    if (!currentJobId) return
+
+    if (isDemoRef.current) {
+      setIsPlaying((prev) => !prev)
+      return
+    }
+
+    if (!audioRef.current) return
     if (isPlaying) {
       audioRef.current.pause()
       setIsPlaying(false)
     } else {
-      audioRef.current.play().then(() => setIsPlaying(true)).catch((e) => console.error(e))
+      audioRef.current.play()
+        .then(() => setIsPlaying(true))
+        .catch(() => setIsPlaying(false))
     }
-  }, [isPlaying, currentJobId])
+  }, [currentJobId, isPlaying])
 
   const seek = useCallback((time) => {
-    if (!audioRef.current) return
-    const clamped = Math.max(0, Math.min(time, duration || Infinity))
-    audioRef.current.currentTime = clamped
-    setCurrentTime(clamped)
-  }, [duration])
+    setCurrentTime(time)
+    if (!isDemoRef.current && audioRef.current && isFinite(time)) {
+      audioRef.current.currentTime = time
+    }
+  }, [])
 
-  const skip = useCallback((seconds) => {
-    if (!audioRef.current) return
-    seek(audioRef.current.currentTime + seconds)
-  }, [seek])
-
-  const changeRate = useCallback((rate) => {
+  const setRate = useCallback((rate) => {
     setPlaybackRate(rate)
     if (audioRef.current) {
       audioRef.current.playbackRate = rate
     }
-    showToast(`Speed: ${rate}x`)
-  }, [showToast])
+  }, [])
 
-  const changeVolume = useCallback((val) => {
-    const v = Math.max(0, Math.min(1, val))
-    setVolume(v)
+  const handleVolumeChange = useCallback((newVol) => {
+    setVolume(newVol)
+    setIsMuted(newVol === 0)
     if (audioRef.current) {
-      audioRef.current.volume = v
+      audioRef.current.volume = newVol
     }
   }, [])
+
+  const toggleMute = useCallback(() => {
+    if (isMuted) {
+      setIsMuted(false)
+      if (audioRef.current) audioRef.current.volume = volume || 1.0
+    } else {
+      setIsMuted(true)
+      if (audioRef.current) audioRef.current.volume = 0
+    }
+  }, [isMuted, volume])
 
   return (
     <PlayerContext.Provider
@@ -102,38 +163,34 @@ export function PlayerProvider({ children }) {
         duration,
         playbackRate,
         volume,
+        isMuted,
         trackMeta,
-        audioRef,
+        toastMessage,
         loadTrack,
         togglePlay,
         seek,
-        skip,
-        changeRate,
-        changeVolume,
+        setPlaybackRate: setRate,
+        setVolume: handleVolumeChange,
+        toggleMute,
         showToast,
-        setTrackMeta,
       }}
     >
+      {children}
+      {/* Hidden global audio element */}
       <audio
         ref={audioRef}
-        onTimeUpdate={() => audioRef.current && setCurrentTime(audioRef.current.currentTime)}
-        onLoadedMetadata={() => audioRef.current && setDuration(audioRef.current.duration)}
+        onTimeUpdate={() => {
+          if (!isDemoRef.current && audioRef.current) {
+            setCurrentTime(audioRef.current.currentTime)
+          }
+        }}
+        onLoadedMetadata={() => {
+          if (!isDemoRef.current && audioRef.current) {
+            setDuration(audioRef.current.duration)
+          }
+        }}
         onEnded={() => setIsPlaying(false)}
-        onPlay={() => setIsPlaying(true)}
-        onPause={() => setIsPlaying(false)}
       />
-      {children}
-      {/* Toast Notification */}
-      <div
-        className={`fixed top-20 inset-x-4 z-50 pointer-events-none flex justify-center transition-all duration-300 transform ${
-          toastMessage ? 'translate-y-0 opacity-100' : '-translate-y-16 opacity-0'
-        }`}
-      >
-        <div className="px-4 py-2 rounded-full bg-surface-container-highest/95 backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.8)] border border-outline-variant/30 flex items-center gap-2">
-          <span className="material-symbols-outlined text-secondary text-[18px]">check_circle</span>
-          <span className="font-label-md text-sm text-on-surface font-medium">{toastMessage}</span>
-        </div>
-      </div>
     </PlayerContext.Provider>
   )
 }

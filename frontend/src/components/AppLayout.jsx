@@ -2,29 +2,31 @@ import React from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { usePlayer } from '../context/usePlayer'
 
-export default function AppLayout({ children, title = 'EchoTag', subtitle = 'Studio' }) {
+export default function AppLayout({ children, title = 'EchoTag', subtitle = 'Home' }) {
   const location = useLocation()
   const navigate = useNavigate()
-  const { currentJobId, isPlaying, trackMeta, togglePlay, currentTime, duration, showToast } = usePlayer()
+  const { currentJobId, isPlaying, trackMeta, togglePlay, currentTime, duration, showToast, toastMessage } = usePlayer()
 
   const currentPath = location.pathname
-  const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0
+  const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
 
   return (
-    <div className="bg-surface font-body text-body-md text-on-surface min-h-screen flex flex-col antialiased selection:bg-primary-container selection:text-on-primary-container relative">
+    <div className="bg-surface font-body-md text-body-md text-on-surface min-h-screen flex flex-col antialiased selection:bg-primary-container selection:text-on-primary-container relative">
       {/* ── Fixed Top Header ────────────────────────────────────── */}
-      <header className="fixed top-0 w-full z-50 bg-surface-container-lowest/85 backdrop-blur-xl shadow-[0_4px_24px_rgba(0,0,0,0.5)] border-b border-outline-variant/20 pt-safe">
+      <header className="fixed top-0 w-full z-50 bg-surface-container-lowest/85 backdrop-blur-xl shadow-[0_4px_24px_rgba(0,0,0,0.5)] border-b border-outline-variant/15 pt-safe">
         <div className="h-16 px-4 sm:px-6 max-w-7xl mx-auto flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-3 group">
-            {/* EchoTag Brand Mark SVG */}
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-primary-container via-surface-container to-secondary flex items-center justify-center shadow-[0_0_16px_rgba(171,115,255,0.35)] group-hover:scale-105 transition-transform">
-              <span className="material-symbols-outlined text-[20px] text-on-primary">graphic_eq</span>
-            </div>
+          <Link to="/" className="flex items-center gap-3 group text-inherit no-underline">
+            {/* EchoTag Brand Mark Logo */}
+            <img
+              alt="EchoTag Brand Mark"
+              className="h-8 w-auto object-contain transition-transform group-hover:scale-105"
+              src="https://lh3.googleusercontent.com/aida/ALJJyrCQi2ga7kHESv6txZ6YjVZfl0mfT75lC0einwk7KiBcdh3sr5GJE1wFuVnSsMiKYuzlz1UTCtYFjJRS-JkwWKtVrVonMjFWU52lpoKhDc82lhIuMyE1KXZLjH88CGXEsMKtTJseEkYN49Q4nqMm7B3V8wlszVD6IgjjFYREBDaiNJYofb4FYyfJ2w9-sUF3MwwlY-sWYbboI3qM-CfSN2-ih8baXGZWZWb9hEgUqLw"
+            />
             <div className="flex flex-col">
-              <span className="font-headline text-lg sm:text-xl font-extrabold text-on-surface tracking-tight leading-none group-hover:text-primary transition-colors">
+              <span className="font-headline-sm text-headline-sm text-on-surface tracking-tight leading-none group-hover:text-primary transition-colors">
                 {title}
               </span>
-              <span className="font-label text-[11px] text-on-surface-variant uppercase tracking-wider font-semibold">
+              <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-semibold">
                 {subtitle}
               </span>
             </div>
@@ -35,26 +37,28 @@ export default function AppLayout({ children, title = 'EchoTag', subtitle = 'Stu
             <button
               aria-label="Search"
               onClick={() => navigate('/explore')}
-              className="w-10 h-10 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
+              className="w-11 h-11 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
             >
               <span className="material-symbols-outlined text-[22px]">search</span>
             </button>
             <button
               aria-label="Notifications"
-              onClick={() => showToast('Neural Audio Engine v4.8 active')}
-              className="w-10 h-10 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors relative"
+              onClick={() => showToast('Neural Audio Engine v4.8 active • 99.4% Acc')}
+              className="w-11 h-11 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors relative"
             >
               <span className="material-symbols-outlined text-[22px]">notifications</span>
-              <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-secondary shadow-[0_0_8px_rgba(83,224,118,0.8)] animate-pulse"></span>
+              <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-secondary shadow-[0_0_8px_rgba(83,224,118,0.8)] animate-pulse" />
             </button>
             <button
               aria-label="User Profile"
-              onClick={() => showToast('Studio Intelligence Profile • Pro Tier')}
-              className="w-9 h-9 ml-1 flex items-center justify-center rounded-full ring-2 ring-primary/40 hover:ring-primary transition-all overflow-hidden bg-surface-container-high"
+              onClick={() => showToast('Maya Lin • Pro Intelligence Tier')}
+              className="w-11 h-11 flex items-center justify-center group"
             >
-              <div className="w-full h-full bg-gradient-to-tr from-primary-container to-secondary-container flex items-center justify-center text-on-primary font-bold text-xs">
-                ET
-              </div>
+              <img
+                alt="Profile"
+                className="w-8 h-8 rounded-full object-cover ring-1 ring-outline-variant/40 group-hover:ring-primary transition-all"
+                src="https://lh3.googleusercontent.com/aida-public/AB6AXuAkSe_ZuqPv9G7rWab9mXaI1W-tOYuM3YYJj-amaOUdQaTo0vbe_f4ahz6wr_93Ij6qS7sZkG3oP1EuND-jAmdU6WlSG1okVuZb8dgGC1wjE9gaw9qv3Ki6wgrZJgYcUEgyjwDUrEm4kLTFKfN4iD3RIPxB9BEFpwNearVUABcnc5j6fddXNJvyaLDOZXzoJ0Ofz6m0rR3mxCViE_OUuTkcrBCRbR-xuGhgF9TqQw"
+              />
             </button>
           </div>
         </div>
@@ -71,24 +75,32 @@ export default function AppLayout({ children, title = 'EchoTag', subtitle = 'Stu
           <div className="pointer-events-auto mx-auto max-w-2xl bg-surface-container-high/95 backdrop-blur-xl rounded-xl p-2.5 sm:p-3 shadow-[0_12px_32px_rgba(0,0,0,0.85)] border border-outline-variant/30 flex flex-col overflow-hidden">
             <div className="flex items-center justify-between gap-3 px-1">
               <div
-                className="flex items-center gap-3 min-w-0 cursor-pointer"
+                className="flex items-center gap-3 min-w-0 cursor-pointer flex-1"
                 onClick={() => navigate(`/player/${currentJobId}`)}
               >
-                <div className="w-10 h-10 rounded-lg bg-surface-container-highest flex-shrink-0 relative overflow-hidden flex items-center justify-center shadow-md">
-                  <span className="material-symbols-outlined text-primary text-[20px] animate-pulse">
-                    graphic_eq
-                  </span>
-                </div>
+                {trackMeta?.cover_art ? (
+                  <img
+                    src={trackMeta.cover_art}
+                    alt="Track Cover"
+                    className="w-10 h-10 rounded-lg object-cover flex-shrink-0 shadow-md ring-1 ring-outline-variant/30"
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-lg bg-surface-container-highest flex-shrink-0 relative overflow-hidden flex items-center justify-center shadow-md">
+                    <span className="material-symbols-outlined text-primary text-[20px] animate-pulse">
+                      graphic_eq
+                    </span>
+                  </div>
+                )}
                 <div className="flex flex-col min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="font-body text-sm text-on-surface truncate font-semibold hover:text-primary transition-colors">
+                    <span className="font-body-sm text-body-sm text-on-surface truncate font-semibold hover:text-primary transition-colors">
                       {trackMeta?.title || trackMeta?.filename || 'Active Recording'}
                     </span>
-                    <span className="font-mono px-1.5 py-0.5 rounded-full bg-primary/10 text-primary uppercase text-[9px] tracking-wider font-semibold">
+                    <span className="font-code-sm text-code-sm px-1.5 py-0.5 rounded-full bg-primary/10 text-primary uppercase text-[9px] tracking-wider font-semibold">
                       AI SYNC
                     </span>
                   </div>
-                  <span className="font-label text-xs text-on-surface-variant truncate">
+                  <span className="font-label-sm text-label-sm text-on-surface-variant truncate">
                     {trackMeta?.chapters?.length
                       ? `${trackMeta.chapters.length} Chapters • Tap to inspect studio`
                       : 'Audio Intelligence Playback'}
@@ -136,51 +148,63 @@ export default function AppLayout({ children, title = 'EchoTag', subtitle = 'Stu
           {/* Home */}
           <Link
             to="/"
-            className={`flex flex-col items-center justify-center min-w-[54px] min-h-[44px] gap-0.5 transition-colors ${
+            className={`flex flex-col items-center justify-center min-w-[54px] min-h-[44px] gap-0.5 transition-colors no-underline ${
               currentPath === '/' ? 'text-secondary font-bold' : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >
             <span className="material-symbols-outlined text-[22px]">home</span>
-            <span className="font-label text-xs tracking-tight">Home</span>
+            <span className="font-label-sm text-label-sm tracking-tight">Home</span>
           </Link>
 
           {/* Explore */}
           <Link
             to="/explore"
-            className={`flex flex-col items-center justify-center min-w-[54px] min-h-[44px] gap-0.5 transition-colors ${
+            className={`flex flex-col items-center justify-center min-w-[54px] min-h-[44px] gap-0.5 transition-colors no-underline ${
               currentPath === '/explore' ? 'text-secondary font-bold' : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >
             <span className="material-symbols-outlined text-[22px]">explore</span>
-            <span className="font-label text-xs tracking-tight">Explore</span>
+            <span className="font-label-sm text-label-sm tracking-tight">Explore</span>
           </Link>
 
           {/* Upload (Primary Accent CTA) */}
           <Link
             to="/upload"
-            className="flex flex-col items-center justify-center min-w-[54px] min-h-[44px] gap-0.5 transition-transform active:scale-95 group"
+            className="flex flex-col items-center justify-center min-w-[54px] min-h-[44px] gap-0.5 transition-transform active:scale-95 group no-underline"
           >
             <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-primary-container to-secondary flex items-center justify-center shadow-[0_0_16px_rgba(171,115,255,0.4)] text-on-primary group-hover:scale-105 transition-transform">
               <span className="material-symbols-outlined text-[22px]">add</span>
             </div>
-            <span className="font-label text-xs tracking-tight text-on-surface-variant group-hover:text-on-surface">Upload</span>
+            <span className="font-label-sm text-label-sm tracking-tight text-on-surface-variant group-hover:text-on-surface">Upload</span>
           </Link>
 
           {/* Studio Player / Active */}
           <button
             onClick={() => {
               if (currentJobId) navigate(`/player/${currentJobId}`)
-              else navigate('/upload')
+              else navigate('/player/demo-1')
             }}
             className={`flex flex-col items-center justify-center min-w-[54px] min-h-[44px] gap-0.5 transition-colors ${
               currentPath.startsWith('/player') ? 'text-secondary font-bold' : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >
             <span className="material-symbols-outlined text-[22px]">equalizer</span>
-            <span className="font-label text-xs tracking-tight">Studio</span>
+            <span className="font-label-sm text-label-sm tracking-tight">Studio</span>
           </button>
         </div>
       </nav>
+
+      {/* ── Toast Notification ─────────────────────────────────── */}
+      <div
+        className={`fixed top-20 inset-x-4 z-50 transition-all duration-300 pointer-events-none flex justify-center ${
+          toastMessage ? 'transform translate-y-0 opacity-100' : 'transform -translate-y-24 opacity-0'
+        }`}
+      >
+        <div className="px-4 py-2 rounded-full bg-surface-container-highest shadow-[0_8px_24px_rgba(0,0,0,0.85)] border border-outline-variant/30 flex items-center gap-2">
+          <span className="material-symbols-outlined text-secondary text-[18px]">check_circle</span>
+          <span className="font-label-md text-label-md text-on-surface">{toastMessage}</span>
+        </div>
+      </div>
     </div>
   )
 }

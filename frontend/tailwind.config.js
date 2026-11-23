@@ -56,22 +56,13 @@ export default {
         "on-background": "#e5e2e1",
         "surface-variant": "#353534"
       },
-      fontFamily: {
-        "display": ["Plus Jakarta Sans", "sans-serif"],
-        "headline": ["Plus Jakarta Sans", "sans-serif"],
-        "body": ["Manrope", "sans-serif"],
-        "label": ["Manrope", "sans-serif"],
-        "code": ["JetBrains Mono", "monospace"],
-        "display-lg": ["Plus Jakarta Sans", "sans-serif"],
-        "headline-lg": ["Plus Jakarta Sans", "sans-serif"],
-        "headline-md": ["Plus Jakarta Sans", "sans-serif"],
-        "headline-sm": ["Plus Jakarta Sans", "sans-serif"],
-        "body-lg": ["Manrope", "sans-serif"],
-        "body-md": ["Manrope", "sans-serif"],
-        "body-sm": ["Manrope", "sans-serif"],
-        "label-md": ["Manrope", "sans-serif"],
-        "label-sm": ["Manrope", "sans-serif"],
-        "code-sm": ["JetBrains Mono", "monospace"]
+      borderRadius: {
+        "DEFAULT": "0.125rem",
+        "lg": "0.25rem",
+        "xl": "0.5rem",
+        "2xl": "0.75rem",
+        "3xl": "1rem",
+        "full": "9999px"
       },
       spacing: {
         "gutter": "1rem",
@@ -86,6 +77,39 @@ export default {
         "margin-desktop": "2rem",
         "space-2xl": "3rem",
         "space-xs": "0.25rem"
+      },
+      fontFamily: {
+        "display": ["Plus Jakarta Sans", "sans-serif"],
+        "headline": ["Plus Jakarta Sans", "sans-serif"],
+        "body": ["Manrope", "sans-serif"],
+        "label": ["Manrope", "sans-serif"],
+        "code": ["JetBrains Mono", "monospace"],
+        "display-lg": ["Plus Jakarta Sans", "sans-serif"],
+        "display-lg-mobile": ["Plus Jakarta Sans", "sans-serif"],
+        "headline-lg": ["Plus Jakarta Sans", "sans-serif"],
+        "headline-lg-mobile": ["Plus Jakarta Sans", "sans-serif"],
+        "headline-md": ["Plus Jakarta Sans", "sans-serif"],
+        "headline-sm": ["Plus Jakarta Sans", "sans-serif"],
+        "body-lg": ["Manrope", "sans-serif"],
+        "body-md": ["Manrope", "sans-serif"],
+        "body-sm": ["Manrope", "sans-serif"],
+        "label-md": ["Manrope", "sans-serif"],
+        "label-sm": ["Manrope", "sans-serif"],
+        "code-sm": ["JetBrains Mono", "monospace"]
+      },
+      fontSize: {
+        "display-lg": ["48px", { lineHeight: "56px", letterSpacing: "-0.03em", fontWeight: "800" }],
+        "display-lg-mobile": ["32px", { lineHeight: "40px", letterSpacing: "-0.02em", fontWeight: "800" }],
+        "headline-lg": ["32px", { lineHeight: "40px", letterSpacing: "-0.02em", fontWeight: "700" }],
+        "headline-lg-mobile": ["24px", { lineHeight: "32px", letterSpacing: "-0.01em", fontWeight: "700" }],
+        "headline-md": ["24px", { lineHeight: "32px", letterSpacing: "-0.015em", fontWeight: "600" }],
+        "headline-sm": ["18px", { lineHeight: "26px", letterSpacing: "-0.01em", fontWeight: "600" }],
+        "body-lg": ["16px", { lineHeight: "24px", letterSpacing: "-0.01em", fontWeight: "500" }],
+        "body-md": ["14px", { lineHeight: "22px", letterSpacing: "0em", fontWeight: "400" }],
+        "body-sm": ["12px", { lineHeight: "18px", letterSpacing: "0.01em", fontWeight: "400" }],
+        "label-md": ["12px", { lineHeight: "16px", letterSpacing: "0.06em", fontWeight: "700" }],
+        "label-sm": ["11px", { lineHeight: "14px", letterSpacing: "0.08em", fontWeight: "600" }],
+        "code-sm": ["12px", { lineHeight: "16px", letterSpacing: "-0.02em", fontWeight: "500" }]
       }
     },
   },
