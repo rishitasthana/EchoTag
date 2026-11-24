@@ -157,12 +157,12 @@ export default function HomePage() {
 
         {/* ── Hero Feature Banner ─────────────────────────────────── */}
         <section className="px-4 sm:px-6 mt-4">
-          <div className="relative w-full rounded-xl bg-gradient-to-br from-surface-container-high via-surface-container to-surface-container-low p-5 sm:p-7 overflow-hidden shadow-xl border border-outline-variant/30">
+          <div className="relative w-full rounded-xl bg-gradient-to-br from-surface-container-high via-surface-container to-surface-container-low p-5 sm:p-7 overflow-hidden shadow-xl border border-outline-variant/30 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
             {/* Ambient Glow Blobs */}
             <div className="absolute -top-12 -right-12 w-48 h-48 rounded-full bg-primary-container/20 blur-3xl pointer-events-none" />
             <div className="absolute -bottom-10 -left-10 w-44 h-44 rounded-full bg-secondary-container/25 blur-3xl pointer-events-none" />
 
-            <div className="relative z-10 flex flex-col gap-2.5 max-w-2xl">
+            <div className="relative z-10 flex flex-col gap-2.5 max-w-xl">
               <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary/10 border border-primary/20 text-primary w-fit">
                 <span className="material-symbols-outlined text-[14px]">graphic_eq</span>
                 <span className="font-code-sm text-code-sm uppercase tracking-wider text-[10px]">
@@ -190,6 +190,15 @@ export default function HomePage() {
                   Explore Library
                 </button>
               </div>
+            </div>
+
+            {/* Logo Showcase Badge */}
+            <div className="hidden md:flex flex-col items-center justify-center p-3 rounded-xl bg-surface-container-lowest/60 border border-outline-variant/30 shadow-inner relative z-10 shrink-0">
+              <img
+                src="/logo-full.png"
+                alt="EchoTag Audio Intelligence"
+                className="w-56 h-auto object-contain rounded-lg shadow-lg hover:scale-105 transition-transform"
+              />
             </div>
           </div>
         </section>

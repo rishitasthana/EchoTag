@@ -1,6 +1,10 @@
-# EchoTag 
+<p align="center">
+  <img src="frontend/public/logo-banner.png" alt="EchoTag — Audio Intelligence Platform" width="600" style="border-radius: 12px;" />
+</p>
 
-**Intelligent audio chapter navigator.** Upload a podcast, lecture, or meeting recording and get:
+# EchoTag — Audio Intelligence Platform
+
+**Executive audio intelligence & chapter navigator.** Upload a podcast, lecture, or meeting recording and get:
 
 -  Word/sentence-level timestamped transcript
 -  Semantically coherent auto-chapters (topic-shift detection via sentence embeddings)

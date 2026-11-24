@@ -184,10 +184,12 @@ export default function UploadPage() {
 
                 {/* Center Upload Icon with Aura */}
                 <div className="relative z-10 mb-4">
-                  <div className="w-16 h-16 rounded-full bg-surface-container-highest flex items-center justify-center shadow-[0_0_24px_rgba(171,115,255,0.35)] group-hover:scale-105 transition-transform duration-200">
-                    <span className="material-symbols-outlined text-[32px] text-primary">
-                      cloud_upload
-                    </span>
+                  <div className="w-20 h-20 p-2.5 rounded-2xl bg-surface-container-highest flex items-center justify-center shadow-[0_0_24px_rgba(171,115,255,0.4)] group-hover:scale-105 transition-transform duration-200 border border-outline-variant/30">
+                    <img
+                      src="/logo-mark-transparent.png"
+                      alt="EchoTag Audio Ingest"
+                      className="w-14 h-auto object-contain drop-shadow-[0_0_8px_rgba(171,115,255,0.6)]"
+                    />
                   </div>
                 </div>
 

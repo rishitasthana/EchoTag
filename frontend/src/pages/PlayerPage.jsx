@@ -278,7 +278,7 @@ export default function PlayerPage() {
     )
   }
 
-  const coverArt = results?.cover_art || 'https://lh3.googleusercontent.com/aida-public/AB6AXuD5_dv4dPsWlewrfghDSXEmHUi5ncesHgAoDyszhlpVnUUl_qtpKLIURLiP-ddPLxkkrv9NWwBoJPIkn68iw1LYCmUYqZQnOIjpOLmISYjGfxwGnFvUuFPc_4xuG050U5U7iSHeno86VHjkWMitqrr9pYnL6a2i4PvODaKfcZ1YAx5N3u-9z6lffBHz2lPi3vbvSaXdsOrGgS7vk3jdJL0oJpvhlVirkEQVYTb5jQ'
+  const coverArt = results?.cover_art || '/logo-banner.png'
   const effectiveDuration = duration || results?.duration || 3252
   const progressPercent = effectiveDuration > 0 ? (currentTime / effectiveDuration) * 100 : 0
 

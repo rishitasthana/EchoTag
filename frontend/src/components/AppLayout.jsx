@@ -2,7 +2,7 @@ import React from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { usePlayer } from '../context/usePlayer'
 
-export default function AppLayout({ children, title = 'EchoTag', subtitle = 'Home' }) {
+export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Home' }) {
   const location = useLocation()
   const navigate = useNavigate()
   const { currentJobId, isPlaying, trackMeta, togglePlay, currentTime, duration, showToast, toastMessage } = usePlayer()
@@ -16,18 +16,21 @@ export default function AppLayout({ children, title = 'EchoTag', subtitle = 'Hom
       <header className="fixed top-0 w-full z-50 bg-surface-container-lowest/85 backdrop-blur-xl shadow-[0_4px_24px_rgba(0,0,0,0.5)] border-b border-outline-variant/15 pt-safe">
         <div className="h-16 px-4 sm:px-6 max-w-7xl mx-auto flex items-center justify-between">
           <Link to="/" className="flex items-center gap-3 group text-inherit no-underline">
-            {/* EchoTag Brand Mark Logo */}
-            <img
-              alt="EchoTag Brand Mark"
-              className="h-8 w-auto object-contain transition-transform group-hover:scale-105"
-              src="https://lh3.googleusercontent.com/aida/ALJJyrCQi2ga7kHESv6txZ6YjVZfl0mfT75lC0einwk7KiBcdh3sr5GJE1wFuVnSsMiKYuzlz1UTCtYFjJRS-JkwWKtVrVonMjFWU52lpoKhDc82lhIuMyE1KXZLjH88CGXEsMKtTJseEkYN49Q4nqMm7B3V8wlszVD6IgjjFYREBDaiNJYofb4FYyfJ2w9-sUF3MwwlY-sWYbboI3qM-CfSN2-ih8baXGZWZWb9hEgUqLw"
-            />
+            {/* EchoTag Brand Mark Emblem */}
+            <div className="relative flex items-center justify-center">
+              <img
+                alt="EchoTag Audio Intelligence Emblem"
+                className="h-10 w-auto object-contain transition-transform group-hover:scale-105 drop-shadow-[0_0_14px_rgba(171,115,255,0.45)]"
+                src="/logo-mark-transparent.png"
+              />
+            </div>
             <div className="flex flex-col">
-              <span className="font-headline-sm text-headline-sm text-on-surface tracking-tight leading-none group-hover:text-primary transition-colors">
-                {title}
-              </span>
-              <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-semibold">
-                {subtitle}
+              <div className="flex items-center tracking-tight leading-none">
+                <span className="font-headline-sm text-headline-sm font-extrabold text-on-surface">Echo</span>
+                <span className="font-headline-sm text-headline-sm font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-[#d6baff] via-[#ab73ff] to-[#8847f5]">Tag</span>
+              </div>
+              <span className="font-label-sm text-[10px] text-on-surface-variant uppercase tracking-widest font-semibold mt-0.5">
+                Audio Intelligence {subtitle ? `• ${subtitle}` : ''}
               </span>
             </div>
           </Link>
