@@ -54,3 +54,4 @@
 - **2026-11-21**: feat(ui): add disabled state and visual dimming for empty filter categories
 - **2026-11-22**: feat(ui): attach full timestamp tooltips to relative time labels
 - **2026-11-23**: feat(ui): compute dynamic match counts on explore topic pills
+- **2026-11-24**: feat(ui): disable empty topic pills on explore library
