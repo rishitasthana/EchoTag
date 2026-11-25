@@ -13,8 +13,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.core.config import settings
 from faster_whisper import WhisperModel
+
+from app.core.config import settings
 
 # ── PyAV Compatibility Patch ──────────────────────────────────────────────────
 # PyAV 14+ removed metadata_errors parameter from av.open(), but faster-whisper

@@ -69,6 +69,7 @@ def process_audio_task(self, job_id: str) -> dict:
         update_job_transcript,
     )
 
+    current_stage = "initialization"
     try:
         # ── Load job to get the original audio path ────────────────────────────
         job = _run_async(get_job(job_id))
@@ -78,20 +79,23 @@ def process_audio_task(self, job_id: str) -> dict:
         original_path = _uploads_root / job_id / job["original_path"]
 
         # ── Stage 0.5: Audio Normalisation ────────────────────────────────────
+        current_stage = "normalization"
         _run_async(update_job_status(job_id, "transcribing"))  # first visible status
         from pipeline.audio_normalizer import AudioTooLongError, normalize
         try:
             normalized_path = normalize(original_path, job_id)
         except AudioTooLongError as e:
-            _run_async(update_job_status(job_id, "failed", error=str(e)))
+            _run_async(update_job_status(job_id, "failed", error=str(e), failed_stage="normalization"))
             return {"job_id": job_id, "status": "failed"}
 
         # ── Stage 1: Transcription ─────────────────────────────────────────────
+        current_stage = "transcription"
         from pipeline.transcription import transcribe
         # transcribe() returns BOTH segments (to persist) AND words (in-memory only)
         segments, words = transcribe(normalized_path)
 
-        # ── Stage 1b: Sentence Splitting & Speaker Diarization ─────────────────
+        # ── Stage 1b: Sentence Splitting & Speaker Turn Detection ──────────────
+        current_stage = "speaker_tagging"
         from pipeline.sentence_splitter import split_into_sentences
         from pipeline.speaker_tagger import tag_speakers
         sentences = split_into_sentences(segments)
@@ -101,11 +105,13 @@ def process_audio_task(self, job_id: str) -> dict:
         _run_async(update_job_transcript(job_id, sentences))
 
         # ── Stage 2: Semantic Segmentation ────────────────────────────────────
+        current_stage = "segmentation"
         _run_async(update_job_status(job_id, "segmenting"))
         from pipeline.segmentation import segment
         chapters = segment(sentences)
 
         # ── Stage 3: Summarization ────────────────────────────────────────────
+        current_stage = "summarization"
         _run_async(update_job_status(job_id, "summarizing"))
         from pipeline.summarization import summarize
         for ch in chapters:
@@ -116,6 +122,7 @@ def process_audio_task(self, job_id: str) -> dict:
             ch.pop("text", None)
 
         # ── Stage 4a: Filler Word Detection ───────────────────────────────────
+        current_stage = "audio_analysis"
         # Uses in-memory `words` from Stage 1 — NOT re-read from MongoDB.
         # This preserves word-level timestamp precision.
         from pipeline.filler_detection import detect_fillers
@@ -126,6 +133,7 @@ def process_audio_task(self, job_id: str) -> dict:
         dead_air_timestamps = detect_dead_air(normalized_path)
 
         # ── Stage 5a: Highlight Clip Generation ───────────────────────────────
+        current_stage = "highlight_generation"
         from pipeline.highlight_clip import generate_highlight_clip
         highlight_filename = generate_highlight_clip(
             job_id, chapters, sentences,
@@ -134,6 +142,7 @@ def process_audio_task(self, job_id: str) -> dict:
             _run_async(update_highlight_path(job_id, highlight_filename))
 
         # ── Stage 5b: Persist All Results ─────────────────────────────────────
+        current_stage = "persistence"
         _run_async(update_job_results(
             job_id,
             chapters=chapters,
@@ -147,10 +156,10 @@ def process_audio_task(self, job_id: str) -> dict:
 
     except Exception as exc:
         # ── Global error handler ───────────────────────────────────────────────
-        # Jobs never fail silently. The error is always written to MongoDB.
+        # Jobs never fail silently. The error and failing stage are recorded.
         error_msg = f"{type(exc).__name__}: {exc}"
-        print(f"[tasks] Job {job_id} FAILED: {error_msg}")
-        _run_async(update_job_status(job_id, "failed", error=error_msg))
+        print(f"[tasks] Job {job_id} FAILED at stage '{current_stage}': {error_msg}")
+        _run_async(update_job_status(job_id, "failed", error=error_msg, failed_stage=current_stage))
 
         # Retry on transient errors (connection issues, timeouts)
         if isinstance(exc, (ConnectionError, TimeoutError, OSError)):

@@ -20,9 +20,10 @@ All parameters are read from config.py — no magic numbers in this file.
 from __future__ import annotations
 
 import numpy as np
-from app.core.config import settings
 from scipy.ndimage import gaussian_filter1d
 from sentence_transformers import SentenceTransformer, util
+
+from app.core.config import settings
 
 # ── Module-level singleton ────────────────────────────────────────────────────
 _embed_model: SentenceTransformer | None = None
@@ -58,24 +59,78 @@ def _sliding_window_similarities(embeddings: np.ndarray, window: int) -> np.ndar
     return np.array(sims)
 
 
-def _find_boundaries(sims: np.ndarray, percentile: int) -> list[int]:
+def _calculate_depth_scores(sims: np.ndarray) -> np.ndarray:
     """
-    Identify boundary positions (indices into the similarity array) where the
-    smoothed similarity drops below the Nth percentile of the full distribution.
+    Compute TextTiling depth score for each boundary point.
+    depth(i) = (peak_left - sim[i]) + (peak_right - sim[i])
+    for local valleys, and 0 for non-valleys.
+    """
+    N = len(sims)
+    depths = np.zeros(N)
+    if N < 2:
+        return depths
 
-    Returns indices where a chapter boundary should be inserted AFTER sentence i.
+    for i in range(N):
+        # Look left for peak
+        left_peak = sims[i]
+        for l in range(i - 1, -1, -1):
+            if sims[l] >= left_peak:
+                left_peak = sims[l]
+            else:
+                break
+
+        # Look right for peak
+        right_peak = sims[i]
+        for r in range(i + 1, N):
+            if sims[r] >= right_peak:
+                right_peak = sims[r]
+            else:
+                break
+
+        depth = (left_peak - sims[i]) + (right_peak - sims[i])
+        depths[i] = max(0.0, depth)
+
+    return depths
+
+
+def _find_boundaries(sims: np.ndarray, percentile: int = 25) -> list[int]:
     """
-    smoothed = gaussian_filter1d(sims, sigma=2)
-    threshold = float(np.percentile(smoothed, percentile))
-    print(f"[segmentation] Adaptive threshold (p{percentile}): {threshold:.4f}  "
-          f"(min={smoothed.min():.4f}, max={smoothed.max():.4f}, "
-          f"mean={smoothed.mean():.4f})")
+    Identify boundary positions using TextTiling depth scores combined with
+    adaptive percentile filtering.
+    """
+    if len(sims) < 2:
+        return []
+
+    # Adaptive smoothing sigma based on length
+    sigma = 1.0 if len(sims) < 10 else 2.0
+    smoothed = gaussian_filter1d(sims, sigma=sigma)
+
+    depths = _calculate_depth_scores(smoothed)
+    positive_depths = depths[depths > 0]
+
+    if len(positive_depths) > 0:
+        mean_depth = float(np.mean(positive_depths))
+        std_depth = float(np.std(positive_depths))
+        # TextTiling threshold: mu - 0.5 * sigma
+        depth_threshold = max(0.03, mean_depth - 0.5 * std_depth)
+    else:
+        depth_threshold = 0.05
+
+    # Fallback percentile threshold on raw similarity
+    sim_threshold = float(np.percentile(smoothed, percentile))
 
     boundaries = []
-    for i in range(1, len(smoothed) - 1):  # skip first and last
-        if smoothed[i] < threshold and smoothed[i] <= smoothed[i - 1] and smoothed[i] <= smoothed[i + 1]:
+    for i in range(len(smoothed)):
+        is_valley = True
+        if i > 0 and smoothed[i] > smoothed[i - 1]:
+            is_valley = False
+        if i < len(smoothed) - 1 and smoothed[i] > smoothed[i + 1]:
+            is_valley = False
+
+        if is_valley and (depths[i] >= depth_threshold or smoothed[i] <= sim_threshold):
             boundaries.append(i)
-    return boundaries
+
+    return sorted(set(boundaries))
 
 
 def _sentences_to_chapters(
@@ -193,7 +248,17 @@ def segment(sentences: list[dict]) -> list[dict]:
     print(f"[segmentation] {len(boundaries)} boundary candidates found.")
 
     chapters = _sentences_to_chapters(sentences, boundaries)
-    chapters = _merge_short_chapters(chapters, sentences, settings.MIN_CHAPTER_DURATION)
+
+    total_duration = (sentences[-1]["end"] - sentences[0]["start"]) if sentences else 0.0
+    # Scale minimum duration dynamically: allow shorter chapters for short recordings
+    if total_duration < 60:
+        effective_min_duration = 10
+    elif total_duration < 180:
+        effective_min_duration = 18
+    else:
+        effective_min_duration = settings.MIN_CHAPTER_DURATION
+
+    chapters = _merge_short_chapters(chapters, sentences, effective_min_duration)
 
     print(f"[segmentation] Final chapter count: {len(chapters)}")
     return chapters

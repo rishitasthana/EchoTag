@@ -205,6 +205,23 @@ class TestExportFormats:
         from app.api.v1.exports import _to_srt
         assert _to_srt([]) == ""
 
+    def test_markdown_format(self):
+        from app.api.v1.exports import _to_markdown
+        fake_job = {
+            "filename": "lecture_neural_nets.mp3",
+            "chapters": [
+                {"title": "Introduction to Backprop", "summary": "Covers gradient descent.", "start": 0.0, "end": 120.0}
+            ],
+            "transcript": [
+                {"start": 5.0, "end": 10.0, "speaker": "Speaker 1", "text": "Welcome to neural networks lecture."}
+            ]
+        }
+        md = _to_markdown(fake_job)
+        assert "# lecture_neural_nets" in md
+        assert "Introduction to Backprop" in md
+        assert "Welcome to neural networks" in md
+        assert "Speaker 1" in md
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Highlight Clip Tests
@@ -265,3 +282,73 @@ class TestConfig:
         assert settings.MAX_DURATION_S > 0
         assert settings.JOB_TTL_DAYS > 0
         assert settings.HIGHLIGHT_DURATION_S > 0
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# QA Engine & Semantic Search Tests
+# ══════════════════════════════════════════════════════════════════════════════
+
+class TestQAEngine:
+    """Tests for pipeline.qa_engine."""
+
+    def test_empty_transcript_returns_fallback(self):
+        from pipeline.qa_engine import ask_recording
+        res = ask_recording("What was the topic?", [])
+        assert res["confidence"] == 0.0
+        assert "no transcript" in res["answer"].lower()
+
+    def test_ask_recording_finds_relevant_sentence(self):
+        from pipeline.qa_engine import ask_recording
+        transcript = [
+            {"start": 0.0, "end": 4.0, "speaker": "Speaker 1", "text": "Today we discuss the launch date of product Phoenix."},
+            {"start": 4.5, "end": 9.0, "speaker": "Speaker 2", "text": "The release date is scheduled for December 15th."},
+            {"start": 9.5, "end": 14.0, "speaker": "Speaker 1", "text": "Great, make sure all tests pass before then."},
+        ]
+        res = ask_recording("When is the release date?", transcript)
+        assert len(res["citations"]) > 0
+        assert "December 15th" in res["answer"]
+        assert res["confidence"] > 0.4
+        assert res["citations"][0]["time_formatted"] == "00:04"
+
+    def test_semantic_search_ranks_relevant_job(self):
+        from pipeline.qa_engine import search_all_recordings
+        jobs = [
+            {
+                "job_id": "job-1",
+                "filename": "quantum_computing.mp3",
+                "title": "Quantum Computing 101",
+                "chapters": [{"title": "Qubits and Entanglement", "summary": "Covers superposition principles.", "start": 10.0}],
+                "transcript": [{"start": 12.0, "speaker": "Dr. Smith", "text": "Qubits exist in a linear combination of states."}],
+            },
+            {
+                "job_id": "job-2",
+                "filename": "gardening_tips.mp3",
+                "title": "Organic Gardening",
+                "chapters": [{"title": "Soil preparation", "summary": "Composting and mulch.", "start": 0.0}],
+                "transcript": [{"start": 5.0, "speaker": "Alice", "text": "Add organic compost to the topsoil."}],
+            }
+        ]
+        results = search_all_recordings("quantum superposition", jobs)
+        assert len(results) > 0
+        assert results[0]["job_id"] == "job-1"
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# TextTiling Depth Score Tests
+# ══════════════════════════════════════════════════════════════════════════════
+
+class TestTextTiling:
+    """Tests for TextTiling depth scoring in pipeline.segmentation."""
+
+    def test_depth_scores_detects_valley(self):
+        import numpy as np
+
+        from pipeline.segmentation import _calculate_depth_scores
+        # High, then dip in middle, then high
+        sims = np.array([0.9, 0.85, 0.3, 0.88, 0.92])
+        depths = _calculate_depth_scores(sims)
+        # Valley at index 2 (sim=0.3) must have the highest depth score
+        assert depths[2] > depths[0]
+        assert depths[2] > depths[4]
+        assert depths[2] > 0.5
+
