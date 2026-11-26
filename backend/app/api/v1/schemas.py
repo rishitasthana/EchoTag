@@ -43,14 +43,79 @@ class JobResult(BaseModel):
     upload_time: datetime
     status: str
     error: str | None = None
+    failed_stage: str | None = None
     transcript: list[TranscriptSegment] = []
     chapters: list[Chapter] = []
     filler_timestamps: list[float] = []
     dead_air_timestamps: list[DeadAirSpan] = []
     highlight_clip_path: str | None = None
+    speaker_map: dict[str, str] = {}
+
+
+class JobSummaryItem(BaseModel):
+    job_id: str
+    filename: str
+    title: str
+    upload_time: datetime | None = None
+    status: str
+    error: str | None = None
+    failed_stage: str | None = None
+    chapters_count: int = 0
+    actions_count: int = 0
+    duration: float = 0.0
+    file_hash: str | None = None
+
+
+class JobListResponse(BaseModel):
+    jobs: list[JobSummaryItem]
 
 
 class UpdateChaptersRequest(BaseModel):
     chapters: list[Chapter]
+
+
+class UpdateTranscriptRequest(BaseModel):
+    transcript: list[TranscriptSegment]
+
+
+class RenameSpeakerRequest(BaseModel):
+    old_speaker: str
+    new_speaker: str
+
+
+class AskQuestionRequest(BaseModel):
+    question: str
+
+
+class Citation(BaseModel):
+    start: float
+    end: float
+    time_formatted: str
+    speaker: str | None = None
+    snippet: str
+    score: float
+
+
+class AskQuestionResponse(BaseModel):
+    answer: str
+    citations: list[Citation] = []
+    confidence: float = 1.0
+
+
+class SemanticSearchResult(BaseModel):
+    job_id: str
+    title: str
+    filename: str
+    timestamp: float
+    time_formatted: str
+    speaker: str | None = None
+    snippet: str
+    score: float
+    type: str = "transcript"
+
+
+class SemanticSearchResponse(BaseModel):
+    query: str
+    results: list[SemanticSearchResult] = []
 
 

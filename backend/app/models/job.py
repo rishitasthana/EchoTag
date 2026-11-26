@@ -15,19 +15,27 @@ COLLECTION = "jobs"
 
 # -- Document shape --
 
-def _new_job_doc(job_id: str, filename: str, original_path: str) -> dict[str, Any]:
+def _new_job_doc(
+    job_id: str,
+    filename: str,
+    original_path: str,
+    file_hash: str | None = None,
+) -> dict[str, Any]:
     return {
         "job_id": job_id,
         "filename": filename,
         "original_path": original_path,
+        "file_hash": file_hash,
         "upload_time": datetime.now(UTC),
         "status": "queued",
+        "failed_stage": None,
         "error": None,
         "transcript": [],
         "chapters": [],
         "filler_timestamps": [],
         "dead_air_timestamps": [],
         "highlight_clip_path": None,
+        "speaker_map": {},
     }
 
 
@@ -49,13 +57,55 @@ async def get_job(job_id: str) -> dict[str, Any] | None:
     return doc
 
 
-async def update_job_status(job_id: str, status: str, error: str | None = None) -> None:
-    """Update only the status (and optionally error) fields."""
+async def update_job_status(
+    job_id: str,
+    status: str,
+    error: str | None = None,
+    failed_stage: str | None = None,
+) -> None:
+    """Update status, error, and failing stage."""
     db = get_database()
     update: dict[str, Any] = {"status": status}
     if error is not None:
         update["error"] = error
+    if failed_stage is not None:
+        update["failed_stage"] = failed_stage
     await db[COLLECTION].update_one({"job_id": job_id}, {"$set": update})
+
+
+async def update_job_speakers(job_id: str, old_speaker: str, new_speaker: str) -> bool:
+    """Rename a speaker across all segments in the job transcript and update speaker_map."""
+    db = get_database()
+    job = await db[COLLECTION].find_one({"job_id": job_id}, {"_id": 0, "transcript": 1, "speaker_map": 1})
+    if not job:
+        return False
+    transcript = job.get("transcript", [])
+    speaker_map = job.get("speaker_map", {})
+    speaker_map[old_speaker] = new_speaker
+
+    updated_transcript = []
+    for seg in transcript:
+        s = dict(seg)
+        if s.get("speaker") == old_speaker:
+            s["speaker"] = new_speaker
+        updated_transcript.append(s)
+
+    await db[COLLECTION].update_one(
+        {"job_id": job_id},
+        {"$set": {"transcript": updated_transcript, "speaker_map": speaker_map}},
+    )
+    return True
+
+
+async def find_job_by_hash(file_hash: str) -> dict[str, Any] | None:
+    """Find an existing job by its SHA-256 audio hash."""
+    if not file_hash:
+        return None
+    db = get_database()
+    return await db[COLLECTION].find_one(
+        {"file_hash": file_hash, "status": {"$in": ["done", "queued", "transcribing", "segmenting", "summarizing"]}},
+        {"_id": 0},
+    )
 
 
 async def update_job_transcript(job_id: str, transcript: list[dict]) -> None:
@@ -93,8 +143,8 @@ async def update_highlight_path(job_id: str, path: str) -> None:
 
 async def list_jobs(skip: int = 0, limit: int = 50) -> list[dict[str, Any]]:
     """
-    List all jobs, newest first, with lightweight fields only.
-    Used by the job history page — excludes large transcript/chapter data.
+    List all jobs, newest first, enriched with accurate titles, duration,
+    actual chapter counts, and real error/failure stages.
     """
     db = get_database()
     projection = {
@@ -104,12 +154,55 @@ async def list_jobs(skip: int = 0, limit: int = 50) -> list[dict[str, Any]]:
         "upload_time": 1,
         "status": 1,
         "error": 1,
+        "failed_stage": 1,
+        "chapters": 1,
+        "transcript": 1,
+        "file_hash": 1,
     }
     cursor = db[COLLECTION].find(
         {}, projection
     ).sort("upload_time", -1).skip(skip).limit(limit)
 
-    return await cursor.to_list(length=limit)
+    raw_jobs = await cursor.to_list(length=limit)
+    enriched = []
+    for j in raw_jobs:
+        chapters = j.get("chapters") or []
+        transcript = j.get("transcript") or []
+        duration = 0.0
+        if transcript:
+            duration = max(t.get("end", 0.0) for t in transcript)
+        elif chapters:
+            duration = max(c.get("end", 0.0) for c in chapters)
+
+        # Derive title: first chapter title, or clean filename
+        title = None
+        if chapters and len(chapters) > 0 and chapters[0].get("title"):
+            first_title = chapters[0]["title"].strip()
+            if first_title:
+                title = first_title[:55] + "..." if len(first_title) > 55 else first_title
+
+        if not title:
+            raw_name = j.get("filename") or "Audio Recording"
+            clean_name = raw_name.rsplit(".", 1)[0].replace("_", " ").strip()
+            title = clean_name or "Studio Recording"
+
+        actions_count = sum(1 for c in chapters if c.get("summary"))
+
+        enriched.append({
+            "job_id": j["job_id"],
+            "filename": j.get("filename", ""),
+            "title": title,
+            "upload_time": j.get("upload_time"),
+            "status": j.get("status", "queued"),
+            "error": j.get("error"),
+            "failed_stage": j.get("failed_stage"),
+            "chapters_count": len(chapters),
+            "actions_count": actions_count,
+            "duration": round(duration, 1),
+            "file_hash": j.get("file_hash"),
+        })
+
+    return enriched
 
 
 async def delete_job(job_id: str) -> bool:
