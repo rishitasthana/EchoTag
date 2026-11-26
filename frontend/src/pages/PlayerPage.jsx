@@ -7,20 +7,47 @@ import {
   askQuestion,
   getAudioUrl,
   getExportUrl,
+  getSharedAudioUrl,
+  getSharedRecording,
   renameSpeaker,
+  shareJob,
+  updateActionItem,
   updateChapters,
+  updateProgress,
+  updateTitle,
   updateTranscript,
 } from '../api/client'
 import { usePlayer } from '../context/usePlayer'
 import { DEMO_SESSIONS } from '../data/demoData'
 
-export default function PlayerPage() {
-  const { jobId } = useParams()
+export default function PlayerPage({ isSharedView = false }) {
+  const { jobId, token } = useParams()
   const navigate = useNavigate()
   const { showToast } = usePlayer()
 
-  // State
-  const { results, isLoading, status, error: jobError } = useJobStatus(jobId)
+  const isShared = isSharedView || !!token
+  const [sharedResults, setSharedResults] = useState(null)
+  const [sharedLoading, setSharedLoading] = useState(isShared)
+
+  // Fetch shared recording data if in public read-only mode
+  useEffect(() => {
+    if (isShared && token) {
+      setSharedLoading(true)
+      getSharedRecording(token)
+        .then((data) => setSharedResults(data))
+        .catch((err) => {
+          showToast('Failed to load shared recording: ' + (err.response?.data?.detail || err.message))
+        })
+        .finally(() => setSharedLoading(false))
+    }
+  }, [isShared, token, showToast])
+
+  // Normal job status
+  const normalStatus = useJobStatus(isShared ? null : jobId)
+  const results = isShared ? sharedResults : normalStatus.results
+  const isLoading = isShared ? sharedLoading : normalStatus.isLoading
+  const status = isShared ? (sharedResults ? 'done' : 'loading') : normalStatus.status
+  const jobError = isShared ? null : normalStatus.error
   const isDemo = jobId?.startsWith('demo') || !!DEMO_SESSIONS[jobId]
 
   const [isPlaying, setIsPlaying] = useState(false)
@@ -48,6 +75,32 @@ export default function PlayerPage() {
   const audioRef = useRef(null)
   const exportRef = useRef(null)
   const synthTimerRef = useRef(null)
+  const lastSavedProgressRef = useRef(0)
+  const lastSavedTimeRef = useRef(0)
+  const hasRestoredProgressRef = useRef(false)
+
+  // Restore saved playback position
+  useEffect(() => {
+    if (results?.playback_position && !hasRestoredProgressRef.current && !isDemo) {
+      const pos = Number(results.playback_position)
+      if (pos > 0) {
+        hasRestoredProgressRef.current = true
+        setCurrentTime(pos)
+        if (audioRef.current) {
+          audioRef.current.currentTime = pos
+        }
+      }
+    }
+  }, [results?.playback_position, isDemo])
+
+  // Save progress on unmount
+  useEffect(() => {
+    return () => {
+      if (!isDemo && jobId && lastSavedProgressRef.current > 0) {
+        updateProgress(jobId, lastSavedProgressRef.current).catch(() => {})
+      }
+    }
+  }, [isDemo, jobId])
 
   // Initialize title and chapters from results
   useEffect(() => {
@@ -198,6 +251,44 @@ export default function PlayerPage() {
     ]
   }, [results?.action_items, transcript])
 
+  // Action item checkbox toggle with optimistic update and rollback
+  const handleToggleActionItem = async (idx, item) => {
+    const itemId = item.id || `item-${idx}`
+    const previousDone = checkedActionItems[itemId] ?? item.completed ?? false
+    const nextDone = !previousDone
+
+    // Optimistically update
+    setCheckedActionItems((prev) => ({ ...prev, [itemId]: nextDone }))
+
+    if (isDemo || isShared) return
+
+    try {
+      await updateActionItem(jobId, idx, nextDone)
+      showToast(nextDone ? 'Action item completed' : 'Action item marked pending')
+    } catch (err) {
+      // Rollback on failure
+      setCheckedActionItems((prev) => ({ ...prev, [itemId]: previousDone }))
+      showToast('Failed to update action item: ' + (err.response?.data?.detail || err.message))
+    }
+  }
+
+  // Save edited recording title
+  const handleSaveTitle = async () => {
+    const trimmed = titleText.trim()
+    if (!trimmed) return
+    setIsEditingTitle(false)
+    if (isDemo || isShared) {
+      showToast('Title updated')
+      return
+    }
+    try {
+      await updateTitle(jobId, trimmed)
+      showToast(`Title updated to "${trimmed}"`)
+    } catch (err) {
+      showToast('Failed to save title: ' + (err.response?.data?.detail || err.message))
+    }
+  }
+
   const formatTime = (secs) => {
     if (isNaN(secs)) return '0:00'
     const m = Math.floor(secs / 60)
@@ -212,9 +303,22 @@ export default function PlayerPage() {
   }, [chapters, currentTime])
 
   // Copy share link
-  const handleShare = () => {
-    navigator.clipboard?.writeText(window.location.href)
-    showToast('Link copied to clipboard')
+  const handleShare = async () => {
+    if (isDemo || isShared) {
+      navigator.clipboard?.writeText(window.location.href)
+      showToast('Link copied to clipboard')
+      return
+    }
+    try {
+      showToast('Generating public share link…')
+      const data = await shareJob(jobId)
+      const fullShareUrl = `${window.location.origin}/shared/${data.share_token}`
+      await navigator.clipboard?.writeText(fullShareUrl)
+      showToast('Public share link copied to clipboard!')
+    } catch {
+      navigator.clipboard?.writeText(window.location.href)
+      showToast('Link copied to clipboard')
+    }
   }
 
   // Speaker renaming handler
@@ -479,16 +583,35 @@ export default function PlayerPage() {
       {!isDemo && (
         <audio
           ref={audioRef}
-          src={getAudioUrl(jobId)}
-          onTimeUpdate={() => audioRef.current && setCurrentTime(audioRef.current.currentTime)}
+          src={isShared && token ? getSharedAudioUrl(token) : getAudioUrl(jobId)}
+          onTimeUpdate={() => {
+            if (!audioRef.current) return
+            const cur = audioRef.current.currentTime
+            setCurrentTime(cur)
+            if (!isDemo && jobId) {
+              const now = Date.now()
+              if (now - lastSavedTimeRef.current >= 5000 && Math.abs(cur - lastSavedProgressRef.current) >= 4) {
+                lastSavedTimeRef.current = now
+                lastSavedProgressRef.current = cur
+                updateProgress(jobId, cur).catch(() => {})
+              }
+            }
+          }}
           onLoadedMetadata={() => audioRef.current && setDuration(audioRef.current.duration)}
           onEnded={() => setIsPlaying(false)}
           onPlay={() => setIsPlaying(true)}
-          onPause={() => setIsPlaying(false)}
+          onPause={() => {
+            setIsPlaying(false)
+            if (!isDemo && jobId && audioRef.current) {
+              const cur = audioRef.current.currentTime
+              lastSavedProgressRef.current = cur
+              updateProgress(jobId, cur).catch(() => {})
+            }
+          }}
         />
       )}
 
-      <div className="flex flex-col w-full pb-36">
+      <div className="flex flex-col w-full pb-48">
         {/* ── Top Audio Album & Hero Section (from Stitch) ────────── */}
         <section className="relative px-4 sm:px-6 pt-4 pb-6 overflow-hidden">
           {/* Ambient back-glow orbs */}
@@ -522,37 +645,48 @@ export default function PlayerPage() {
               </div>
 
               {/* Title with Inline Edit */}
-              {isEditingTitle ? (
+              {isEditingTitle && !isShared ? (
                 <div className="flex items-center gap-2 mb-2">
                   <input
                     type="text"
                     value={titleText}
                     onChange={(e) => setTitleText(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && handleSaveTitle()}
                     className="font-headline-lg-mobile text-headline-lg-mobile sm:text-headline-lg font-extrabold text-on-surface bg-surface-container px-3 py-1 rounded-lg border border-primary/50 focus:outline-none"
                     autoFocus
                   />
                   <button
-                    onClick={() => {
-                      setIsEditingTitle(false)
-                      showToast('Title saved')
-                    }}
+                    onClick={handleSaveTitle}
                     className="px-3 py-1.5 rounded-lg bg-secondary text-on-secondary font-label-md text-label-md font-bold"
                   >
                     Save
+                  </button>
+                  <button
+                    onClick={() => setIsEditingTitle(false)}
+                    className="px-3 py-1.5 rounded-lg bg-surface-container text-on-surface-variant font-label-md text-label-md"
+                  >
+                    Cancel
                   </button>
                 </div>
               ) : (
                 <div className="flex items-center gap-2 group mb-2">
                   <h1 className="font-headline-lg-mobile text-headline-lg-mobile sm:text-headline-lg font-extrabold text-on-surface tracking-tight leading-tight">
-                    {titleText || 'Audio Recording'}
+                    {titleText || results?.title || 'Audio Recording'}
                   </h1>
-                  <button
-                    onClick={() => setIsEditingTitle(true)}
-                    className="opacity-0 group-hover:opacity-100 transition-opacity p-1 text-on-surface-variant hover:text-primary"
-                    title="Edit title"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">edit</span>
-                  </button>
+                  {!isShared && (
+                    <button
+                      onClick={() => setIsEditingTitle(true)}
+                      className="opacity-0 group-hover:opacity-100 transition-opacity p-1 text-on-surface-variant hover:text-primary"
+                      title="Edit title"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">edit</span>
+                    </button>
+                  )}
+                  {isShared && (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-primary/20 text-primary border border-primary/30">
+                      Public Shared View
+                    </span>
+                  )}
                 </div>
               )}
 
@@ -562,9 +696,11 @@ export default function PlayerPage() {
                 <span>•</span>
                 <span className="font-code-sm text-code-sm text-on-surface font-medium">{formatTime(effectiveDuration)}</span>
                 <span>•</span>
-                <span>{results?.speakers_count || 2} Speakers</span>
+                <span>{results?.speakers_count || 2} speaker turns</span>
                 <span>•</span>
-                <span className="text-primary font-semibold">{chapters.length} Chapters</span>
+                <span className="text-primary font-semibold">
+                  {chapters.length === 1 ? '1 chapter' : `${chapters.length} chapters`}
+                </span>
                 {results?.language && (
                   <>
                     <span>•</span>
@@ -1306,16 +1442,16 @@ export default function PlayerPage() {
               <div className="flex flex-col gap-2.5">
                 {actionItems.map((item, idx) => {
                   const itemId = item.id || `item-${idx}`
-                  const isDone = checkedActionItems[itemId] ?? item.completed
+                  const isDone = checkedActionItems[itemId] ?? (item.completed || item.done)
                   return (
                     <div
                       key={itemId}
-                      onClick={() => setCheckedActionItems((prev) => ({ ...prev, [itemId]: !isDone }))}
+                      onClick={() => handleToggleActionItem(idx, item)}
                       className="flex items-start gap-3 p-3.5 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 transition-all cursor-pointer"
                     >
                       <input
                         type="checkbox"
-                        checked={isDone}
+                        checked={Boolean(isDone)}
                         onChange={() => {}}
                         className="mt-1 w-4 h-4 accent-secondary cursor-pointer"
                       />

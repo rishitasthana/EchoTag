@@ -56,3 +56,4 @@
 - **2026-11-23**: feat(ui): compute dynamic match counts on explore topic pills
 - **2026-11-24**: feat(ui): disable empty topic pills on explore library
 - **2026-11-25**: refactor(copy): standardize speaker turns terminology across demo cards and metadata
+- **2026-11-26**: refactor(copy): standardize singular and plural chapter formatting across all screens
