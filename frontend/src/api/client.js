@@ -40,4 +40,37 @@ export const getRecentJobs = async () => {
   return res.data
 }
 
+export const deleteJob = async (jobId) => {
+  const res = await api.delete(`/jobs/${jobId}`)
+  return res.data
+}
+
+export const retryJob = async (jobId) => {
+  const res = await api.post(`/jobs/${jobId}/retry`)
+  return res.data
+}
+
+export const askQuestion = async (jobId, question) => {
+  const res = await api.post(`/jobs/${jobId}/ask`, { question })
+  return res.data
+}
+
+export const searchRecordings = async (query) => {
+  const res = await api.get('/search', { params: { q: query } })
+  return res.data
+}
+
+export const updateTranscript = async (jobId, transcript) => {
+  const res = await api.put(`/jobs/${jobId}/transcript`, { transcript })
+  return res.data
+}
+
+export const renameSpeaker = async (jobId, oldSpeaker, newSpeaker) => {
+  const res = await api.put(`/jobs/${jobId}/speakers`, {
+    old_speaker: oldSpeaker,
+    new_speaker: newSpeaker,
+  })
+  return res.data
+}
+
 export default api

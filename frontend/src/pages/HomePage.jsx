@@ -1,30 +1,84 @@
 import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import AppLayout from '../components/AppLayout'
-import { getRecentJobs } from '../api/client'
+import WaveformThumb from '../components/WaveformThumb'
+import { deleteJob, getRecentJobs, retryJob } from '../api/client'
 import { usePlayer } from '../context/usePlayer'
+import { formatDuration, formatRelativeTime } from '../utils/formatters'
 
 export default function HomePage() {
   const navigate = useNavigate()
   const { loadTrack, showToast } = usePlayer()
   const [backendJobs, setBackendJobs] = useState([])
   const [activeFilter, setActiveFilter] = useState('All')
+  const [sourceFilter, setSourceFilter] = useState('all') // 'all' | 'uploads' | 'demos'
+  const [retryingId, setRetryingId] = useState(null)
+
+  // Dynamic greeting & user name
+  const [userName, setUserName] = useState(() => localStorage.getItem('echotag_user') || 'Alex')
+  const [isEditingName, setIsEditingName] = useState(false)
+  const [nameInput, setNameInput] = useState(userName)
+
+  const greetingPrefix = React.useMemo(() => {
+    const hour = new Date().getHours()
+    if (hour < 12) return 'Good morning'
+    if (hour < 18) return 'Good afternoon'
+    return 'Good evening'
+  }, [])
+
+  const saveUserName = () => {
+    const trimmed = nameInput.trim() || 'Alex'
+    setUserName(trimmed)
+    localStorage.setItem('echotag_user', trimmed)
+    setIsEditingName(false)
+    showToast(`Name updated to ${trimmed}`)
+  }
+
+  const fetchJobs = async () => {
+    try {
+      const data = await getRecentJobs()
+      setBackendJobs(data.jobs || [])
+    } catch (err) {
+      console.warn('Could not fetch backend jobs, fallback to demo sessions:', err)
+    }
+  }
 
   useEffect(() => {
-    async function fetchJobs() {
-      try {
-        const data = await getRecentJobs(10)
-        setBackendJobs(data.jobs || [])
-      } catch (err) {
-        console.warn('Could not fetch backend jobs, fallback to demo sessions:', err)
-      }
-    }
     fetchJobs()
+    const timer = setInterval(fetchJobs, 6000)
+    return () => clearInterval(timer)
   }, [])
+
+  const handleRetry = async (e, jobId) => {
+    e.stopPropagation()
+    try {
+      setRetryingId(jobId)
+      showToast('Re-dispatching audio analysis pipeline...')
+      await retryJob(jobId)
+      showToast('Job queued for reprocessing')
+      await fetchJobs()
+    } catch (err) {
+      showToast('Failed to re-queue job: ' + (err.response?.data?.detail || err.message))
+    } finally {
+      setRetryingId(null)
+    }
+  }
+
+  const handleDelete = async (e, jobId, title) => {
+    e.stopPropagation()
+    if (!window.confirm(`Delete "${title}"? This cannot be undone.`)) return
+    try {
+      await deleteJob(jobId)
+      showToast(`Deleted ${title}`)
+      setBackendJobs((prev) => prev.filter((j) => j.job_id !== jobId))
+    } catch {
+      showToast('Could not delete recording')
+    }
+  }
 
   const filterOptions = ['All', 'Podcasts', 'Lectures', 'Meetings', 'AI Smart Tags']
 
-  // Curated demo sessions for "Continue Listening" carousel matching Stitch designs
+  // Curated demo sessions with explicit DEMO badge
   const continueListeningCards = [
     {
       id: 'demo-1',
@@ -32,6 +86,7 @@ export default function HomePage() {
       subtitle: 'Stanford AI Lab • 42m remaining',
       category: 'Podcasts',
       progress: 65,
+      isDemo: true,
       cover: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDSr4Ht5WNseGDiBtJ6DY9w7D8kCsqvGcOawI5U1sDPLlCzCwpaIrWt4I4KkE8ccTJ5kkl_OuzlCUDEeD7YRXPw5NYMIaTzEmEBL1v_LSfLt7ZITgHvBE_L4vV0vaeeYbB2whqupLYVS_ew_zvIFx5oVO3gXGxMKFhOta95aVh_W_xdYEpChY_zYQKSNLNASYU3PGKcZn0kpmGbKKYGKbJ4o_sLTIP3x5TEvUlKKw',
     },
     {
@@ -40,6 +95,7 @@ export default function HomePage() {
       subtitle: 'Exec Sync • 18m remaining',
       category: 'Meetings',
       progress: 30,
+      isDemo: true,
       cover: 'https://lh3.googleusercontent.com/aida-public/AB6AXuAyHVcUjjbPSXRhhJXafp2hWma0yJxq19h3H3IlCfcdrgOZIObeN03eEUgX6srtljvCLOcWIEF5kXNZJ5zu2QPDoxUnW79XhJm9y7fznt1qlLVGYsl3GQez06aU29rMIzwrq0JlEJ7xOSXi1wzt61vVLzuzBrnHG_FW7wq74JYA0Zl45bjI1_kv7T_WkFJ1Gc5k2QHB3U6N0Pk_xvNoiv7t0badRQUdrC-x3NuB2w',
     },
     {
@@ -48,12 +104,12 @@ export default function HomePage() {
       subtitle: 'Huberman Lab • 55m remaining',
       category: 'Lectures',
       progress: 80,
+      isDemo: true,
       cover: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDD5f3NiiI-3E-JM3GLyKFiz_Y-XvLDZjCCr5suabqJhQz9PHSmHjfJZiDIxNK4AsZ2nMSjFd5oPIzfJnmwvnGo1lskQ_F7pm0nVPV026uXFS1QIASKTBHj9vwAgUZDEFBJfaYEMNQMlHpLi4CQ12CSzVeQhM-iljgoJmWCCIKC5COgMToU1RoWaq7xHHcLFfOJ7eCzsOdDkqod_SEjM7FiEgHzG4bT32h44gSxwg',
     },
   ]
 
-  // Curated recent list matching Stitch designs
-  const defaultRecentItems = [
+  const defaultRecentDemos = [
     {
       id: 'demo-3',
       title: 'TechCrunch Founder Pitch Session',
@@ -63,6 +119,8 @@ export default function HomePage() {
       duration: '34:12',
       chaptersCount: 8,
       actionsCount: 3,
+      isDemo: true,
+      status: 'done',
       cover: 'https://lh3.googleusercontent.com/aida-public/AB6AXuBEBiiuaICUKwh5LcT2ZeZ6eTUkhKEPl6vx4zRQ9-vUQQDO7XSW6EZ8BIACwRRPFKsKCM6mgQJJOblNJkLNVUw9UvOSTxMKuSY24uITsoZ_6awlcGH09EHn62su5-mIvypAjiZ-AHUqisV3gbzkCQEBI4AwxbYq49iJa1jzJFKVh6CfSU4vJo3T61nmDVZkh3109Ky2VD84tuok4YvRHpLRNR7QgAL0cPJvFL5_Sg',
     },
     {
@@ -74,58 +132,117 @@ export default function HomePage() {
       duration: '1:12:40',
       chaptersCount: 14,
       actionsCount: 5,
+      isDemo: true,
+      status: 'done',
       cover: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDP45tJqR-1RyVB6K96P2tdaDmhEGXg4Pm4FjKp0tPbCRglOVaiwaXkDRKq01UZxrFRrJYPuJxF3bG5Pj_upqHUxWoVL-JGIDPLbqq5ab_UYmLYCJrWaF9tAlhao45cSQHrjO6c3Yss3rH-1sqa24nDREZr6id3EqofVkalJ-tYyTqUm6kJa2VVX4bLAB3iyS-A4VyWdQ0SIBNBBIDQeRiq2V46oWOMdmVFNo7jww',
     },
   ]
 
-  // Merge backend completed jobs into recent sessions if any exist
-  const mergedRecentItems = [
-    ...backendJobs.map((job) => ({
+  // Map real backend jobs into formatted items
+  const realUploadItems = backendJobs.map((job) => {
+    return {
       id: job.job_id,
-      title: job.filename?.replace(/\.[^/.]+$/, '') || 'Studio Recording',
-      subtitle: `Uploaded ${new Date(job.upload_time).toLocaleDateString()} • Status: ${job.status}`,
+      title: job.title || job.filename?.replace(/\.[^/.]+$/, '') || 'Studio Recording',
+      filename: job.filename,
+      subtitle: job.status === 'failed'
+        ? `Failed at ${job.failed_stage || 'processing'} • ${job.error?.slice(0, 75) || 'Error occurred'}`
+        : job.status === 'done'
+        ? `Uploaded ${formatRelativeTime(job.upload_time)} • ${formatDuration(job.duration)}`
+        : `Processing: ${job.status}...`,
       category: 'Podcasts',
-      timeAgo: 'Recent',
-      duration: 'Audio File',
-      chaptersCount: 1,
-      actionsCount: 2,
-      cover: 'https://lh3.googleusercontent.com/aida-public/AB6AXuBEBiiuaICUKwh5LcT2ZeZ6eTUkhKEPl6vx4zRQ9-vUQQDO7XSW6EZ8BIACwRRPFKsKCM6mgQJJOblNJkLNVUw9UvOSTxMKuSY24uITsoZ_6awlcGH09EHn62su5-mIvypAjiZ-AHUqisV3gbzkCQEBI4AwxbYq49iJa1jzJFKVh6CfSU4vJo3T61nmDVZkh3109Ky2VD84tuok4YvRHpLRNR7QgAL0cPJvFL5_Sg',
-    })),
-    ...defaultRecentItems,
-  ]
-
-  const filteredContinueCards = continueListeningCards.filter((card) => {
-    if (activeFilter === 'All' || activeFilter === 'AI Smart Tags') return true
-    return card.category === activeFilter
+      timeAgo: formatRelativeTime(job.upload_time),
+      duration: job.duration ? formatDuration(job.duration) : 'Audio',
+      chaptersCount: job.chapters_count || 0,
+      actionsCount: job.actions_count || 0,
+      status: job.status,
+      error: job.error,
+      failedStage: job.failed_stage,
+      isDemo: false,
+    }
   })
 
-  const filteredRecentItems = mergedRecentItems.filter((item) => {
+  // Combine items based on source filter
+  let displayRecentItems = []
+  if (sourceFilter === 'uploads') {
+    displayRecentItems = realUploadItems
+  } else if (sourceFilter === 'demos') {
+    displayRecentItems = defaultRecentDemos
+  } else {
+    displayRecentItems = [...realUploadItems, ...defaultRecentDemos]
+  }
+
+  const filteredRecentItems = displayRecentItems.filter((item) => {
     if (activeFilter === 'All' || activeFilter === 'AI Smart Tags') return true
     return item.category === activeFilter
   })
 
   return (
     <AppLayout subtitle="Home">
-      <div className="flex flex-col w-full pb-8">
-        {/* ── Greeting Header & Filter Pills ─────────────────────── */}
+      <div className="flex flex-col w-full pb-48">
+        {/* ── Dynamic Greeting Header & Filter Pills ─────────────── */}
         <section className="flex flex-col px-4 sm:px-6 pt-4 gap-2">
           <div className="flex items-center justify-between">
             <div className="flex flex-col">
-              <h1 className="font-headline-lg-mobile text-headline-lg-mobile sm:text-headline-lg text-on-surface font-extrabold tracking-tight">
-                Good evening, Maya
-              </h1>
+              <div className="flex items-center gap-2">
+                {isEditingName ? (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={nameInput}
+                      onChange={(e) => setNameInput(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && saveUserName()}
+                      className="bg-surface-container-high px-3 py-1 rounded text-headline-sm font-extrabold text-on-surface border border-primary outline-none focus:ring-1 focus:ring-primary"
+                      autoFocus
+                    />
+                    <button
+                      onClick={saveUserName}
+                      className="px-2.5 py-1 rounded bg-primary text-on-primary text-xs font-bold"
+                    >
+                      Save
+                    </button>
+                    <button
+                      onClick={() => setIsEditingName(false)}
+                      className="px-2.5 py-1 rounded bg-surface-container text-on-surface-variant text-xs"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <h1 className="font-headline-lg-mobile text-headline-lg-mobile sm:text-headline-lg text-on-surface font-extrabold tracking-tight flex items-center gap-2">
+                    {greetingPrefix}, {userName}
+                    <button
+                      aria-label="Edit Name"
+                      onClick={() => {
+                        setNameInput(userName)
+                        setIsEditingName(true)
+                      }}
+                      className="text-on-surface-variant/60 hover:text-primary transition-colors text-sm p-1 rounded-full hover:bg-surface-container"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">edit</span>
+                    </button>
+                  </h1>
+                )}
+              </div>
               <span className="font-body-sm text-body-sm text-on-surface-variant flex items-center gap-1.5 mt-0.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-secondary shadow-[0_0_8px_rgba(83,224,118,0.8)] animate-pulse" />
-                Audio engine ready • {mergedRecentItems.length} files analyzed
+                Audio engine ready • {realUploadItems.length} user recordings • {defaultRecentDemos.length} demo sessions
               </span>
             </div>
-            <button
-              aria-label="Audio Intelligence Sync"
-              onClick={() => showToast('Neural Acoustic Pipeline synchronized')}
-              className="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center text-primary hover:text-on-surface hover:scale-105 active:scale-90 transition-all shadow-md"
-            >
-              <span className="material-symbols-outlined text-[20px]">bolt</span>
-            </button>
+
+            {/* Quick Action Buttons */}
+            <div className="flex items-center gap-2">
+              <button
+                aria-label="Audio Intelligence Sync"
+                onClick={() => {
+                  fetchJobs()
+                  showToast('Neural acoustic index refreshed')
+                }}
+                className="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center text-primary hover:text-on-surface hover:scale-105 active:scale-90 transition-all shadow-md"
+                title="Refresh jobs"
+              >
+                <span className="material-symbols-outlined text-[20px]">sync</span>
+              </button>
+            </div>
           </div>
 
           {/* Filter Pills Carousel */}
@@ -166,14 +283,14 @@ export default function HomePage() {
               <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary/10 border border-primary/20 text-primary w-fit">
                 <span className="material-symbols-outlined text-[14px]">graphic_eq</span>
                 <span className="font-code-sm text-code-sm uppercase tracking-wider text-[10px]">
-                  Model v4.2 • 99.4% Acc
+                  Whisper ASR • DistilBART Synthesis
                 </span>
               </div>
               <h2 className="font-headline-lg-mobile text-headline-lg-mobile sm:text-headline-lg text-on-surface font-bold leading-tight">
                 Turn every recording into knowledge
               </h2>
               <p className="font-body-md text-body-md text-on-surface-variant leading-relaxed">
-                Upload audio files & let EchoTag transcribe, summarize, and extract actionable insights automatically.
+                Upload lectures, podcasts, or meeting recordings. EchoTag automatically extracts timestamped transcripts, speaker turns, semantic chapters, and executive summaries.
               </p>
               <div className="flex flex-wrap items-center gap-3 pt-2">
                 <button
@@ -207,9 +324,14 @@ export default function HomePage() {
         <section className="flex flex-col mt-7 gap-2">
           <div className="flex items-center justify-between px-4 sm:px-6">
             <div className="flex flex-col">
-              <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">Continue Listening</h2>
+              <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold flex items-center gap-2">
+                Continue Listening
+                <span className="px-2 py-0.5 rounded text-[10px] uppercase font-bold tracking-wider bg-primary/20 text-primary border border-primary/30">
+                  Featured Demos
+                </span>
+              </h2>
               <span className="font-label-sm text-label-sm text-on-surface-variant">
-                Jump straight into highlighted bookmarks
+                Pre-indexed demonstration datasets with speaker turns & keynotes
               </span>
             </div>
             <button
@@ -222,10 +344,10 @@ export default function HomePage() {
 
           {/* Horizontal Scroll List */}
           <div className="flex gap-4 overflow-x-auto no-scrollbar px-4 sm:px-6 pt-1 pb-3">
-            {filteredContinueCards.map((card) => (
+            {continueListeningCards.map((card) => (
               <div
                 key={card.id}
-                className="w-48 sm:w-52 flex-shrink-0 flex flex-col p-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 transition-all duration-200 group cursor-pointer"
+                className="w-48 sm:w-52 flex-shrink-0 flex flex-col p-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 transition-all duration-200 group cursor-pointer relative"
                 onClick={() => navigate(`/player/${card.id}`)}
               >
                 <div className="relative w-full aspect-square rounded-lg overflow-hidden bg-surface-container-highest mb-2.5">
@@ -234,6 +356,9 @@ export default function HomePage() {
                     alt={card.title}
                     className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
+                  <div className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-surface-container-lowest/90 border border-primary/30 text-primary font-mono text-[9px] uppercase font-bold">
+                    DEMO
+                  </div>
                   <div className="absolute inset-0 bg-gradient-to-t from-surface-container-lowest/80 via-transparent to-transparent" />
                   <button
                     aria-label="Play Track"
@@ -268,59 +393,192 @@ export default function HomePage() {
 
         {/* ── Section 2: Recently Uploaded ────────────────────────── */}
         <section className="flex flex-col mt-7 gap-2">
-          <div className="flex items-center justify-between px-4 sm:px-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-6">
             <div className="flex flex-col">
-              <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">Recently Uploaded</h2>
+              <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">
+                Recently Uploaded
+              </h2>
               <span className="font-label-sm text-label-sm text-on-surface-variant">
-                Real-time transcripts & semantic analysis
+                Live transcriptions, semantic chapters & error status
               </span>
             </div>
-            <span className="material-symbols-outlined text-primary text-[20px]">filter_alt</span>
+
+            {/* Source Toggle: All / My Uploads / Curated Demos */}
+            <div className="inline-flex items-center p-1 rounded-lg bg-surface-container-high border border-outline-variant/30 text-xs self-start sm:self-auto">
+              <button
+                onClick={() => setSourceFilter('all')}
+                className={`px-3 py-1 rounded-md font-medium transition-all ${
+                  sourceFilter === 'all'
+                    ? 'bg-primary text-on-primary font-bold shadow'
+                    : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                All ({realUploadItems.length + defaultRecentDemos.length})
+              </button>
+              <button
+                onClick={() => setSourceFilter('uploads')}
+                className={`px-3 py-1 rounded-md font-medium transition-all ${
+                  sourceFilter === 'uploads'
+                    ? 'bg-primary text-on-primary font-bold shadow'
+                    : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                My Uploads ({realUploadItems.length})
+              </button>
+              <button
+                onClick={() => setSourceFilter('demos')}
+                className={`px-3 py-1 rounded-md font-medium transition-all ${
+                  sourceFilter === 'demos'
+                    ? 'bg-primary text-on-primary font-bold shadow'
+                    : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                Demos ({defaultRecentDemos.length})
+              </button>
+            </div>
           </div>
 
           {/* Uploads List Cards */}
-          <div className="flex flex-col gap-2 px-4 sm:px-6">
-            {filteredRecentItems.map((item) => (
-              <div
-                key={item.id}
-                onClick={() => navigate(`/player/${item.id}`)}
-                className="flex items-center gap-3 p-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 transition-all duration-200 active:scale-[0.99] cursor-pointer"
-              >
-                <div className="relative w-14 h-14 rounded-lg overflow-hidden bg-surface-container-highest flex-shrink-0">
-                  <img
-                    src={item.cover}
-                    alt={item.title}
-                    className="w-full h-full object-cover"
-                  />
-                  <span className="absolute bottom-1 right-1 font-code-sm text-code-sm text-[10px] px-1 py-0.5 rounded bg-surface-container-lowest/85 text-on-surface">
-                    {item.duration}
-                  </span>
-                </div>
-                <div className="flex flex-col min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-body-md text-body-md text-on-surface font-semibold truncate hover:text-primary transition-colors">
-                      {item.title}
-                    </span>
-                    <span className="font-label-sm text-label-sm text-on-surface-variant flex-shrink-0">
-                      {item.timeAgo}
-                    </span>
-                  </div>
-                  <span className="font-label-sm text-label-sm text-on-surface-variant truncate">
-                    {item.subtitle}
-                  </span>
-                  <div className="flex items-center gap-2 mt-1">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary/15 text-secondary font-label-sm text-label-sm text-[10px]">
-                      <span className="w-1.5 h-1.5 rounded-full bg-secondary" />
-                      Processed • {item.chaptersCount} Chapters
-                    </span>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary font-label-sm text-label-sm text-[10px]">
-                      <span className="material-symbols-outlined text-[11px]">task_alt</span>
-                      {item.actionsCount} Action Items
-                    </span>
-                  </div>
-                </div>
+          <div className="flex flex-col gap-2 px-4 sm:px-6 mt-1">
+            {filteredRecentItems.length === 0 ? (
+              <div className="p-8 rounded-xl bg-surface-container text-center border border-dashed border-outline-variant/40 flex flex-col items-center gap-2">
+                <span className="material-symbols-outlined text-[36px] text-on-surface-variant">audio_file</span>
+                <span className="font-body-md text-on-surface font-semibold">No recordings found in this filter</span>
+                <span className="font-body-sm text-on-surface-variant">Upload an audio file to start analyzing</span>
+                <button
+                  onClick={() => navigate('/upload')}
+                  className="mt-2 px-4 py-2 rounded-full bg-secondary text-on-secondary font-bold text-xs"
+                >
+                  Upload Now
+                </button>
               </div>
-            ))}
+            ) : (
+              filteredRecentItems.map((item) => {
+                const isFailed = item.status === 'failed'
+                const isProcessing = ['queued', 'transcribing', 'segmenting', 'summarizing'].includes(item.status)
+
+                return (
+                  <div
+                    key={item.id}
+                    onClick={() => {
+                      if (!isFailed) {
+                        navigate(`/player/${item.id}`)
+                      }
+                    }}
+                    className={`flex items-center gap-3 p-3 rounded-xl border transition-all duration-200 group relative ${
+                      isFailed
+                        ? 'bg-[#201114] border-red-500/40 hover:border-red-500/80 cursor-default'
+                        : isProcessing
+                        ? 'bg-surface-container border-primary/30 cursor-pointer animate-pulse'
+                        : 'bg-surface-container hover:bg-surface-container-high border-outline-variant/20 cursor-pointer active:scale-[0.99]'
+                    }`}
+                  >
+                    {/* Thumbnail: procedural waveform for uploads, photo cover for demos */}
+                    <div className="relative w-14 h-14 rounded-lg overflow-hidden flex-shrink-0">
+                      {item.isDemo ? (
+                        <img
+                          src={item.cover}
+                          alt={item.title}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <WaveformThumb seed={item.id} status={item.status} className="w-14 h-14" />
+                      )}
+                      <span className="absolute bottom-1 right-1 font-code-sm text-code-sm text-[10px] px-1 py-0.5 rounded bg-surface-container-lowest/90 text-on-surface font-mono">
+                        {item.duration}
+                      </span>
+                    </div>
+
+                    {/* Metadata Content */}
+                    <div className="flex flex-col min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`font-body-md text-body-md font-semibold truncate ${
+                              isFailed ? 'text-red-200' : 'text-on-surface group-hover:text-primary transition-colors'
+                            }`}
+                          >
+                            {item.title}
+                          </span>
+                          {item.isDemo && (
+                            <span className="px-1.5 py-0.2 rounded bg-primary/20 text-primary border border-primary/30 text-[9px] font-mono font-bold uppercase shrink-0">
+                              DEMO
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-label-sm text-label-sm text-on-surface-variant flex-shrink-0">
+                          {item.timeAgo}
+                        </span>
+                      </div>
+
+                      <span className="font-label-sm text-label-sm text-on-surface-variant truncate mt-0.5">
+                        {item.subtitle}
+                      </span>
+
+                      {/* Status Badges */}
+                      <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                        {isFailed ? (
+                          <>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/30 font-label-sm text-[11px] font-medium">
+                              <span className="w-1.5 h-1.5 rounded-full bg-red-400" />
+                              Failed: {item.failedStage || 'pipeline'}
+                            </span>
+                            <span className="text-[11px] text-red-300/80 truncate max-w-xs" title={item.error}>
+                              {item.error?.slice(0, 50)}...
+                            </span>
+                          </>
+                        ) : isProcessing ? (
+                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-primary/20 text-primary border border-primary/30 font-label-sm text-[11px]">
+                            <span className="w-1.5 h-1.5 rounded-full bg-primary animate-ping" />
+                            {item.status === 'transcribing' ? 'Transcribing audio...' : `${item.status}...`}
+                          </span>
+                        ) : (
+                          <>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary/15 text-secondary font-label-sm text-[10px]">
+                              <span className="w-1.5 h-1.5 rounded-full bg-secondary" />
+                              Processed • {item.chaptersCount === 1 ? '1 chapter' : `${item.chaptersCount} chapters`}
+                            </span>
+                            {item.actionsCount > 0 && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary font-label-sm text-[10px]">
+                                <span className="material-symbols-outlined text-[11px]">task_alt</span>
+                                {item.actionsCount === 1 ? '1 summary point' : `${item.actionsCount} summary points`}
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Actions Menu / Buttons */}
+                    <div className="flex items-center gap-1 shrink-0 ml-2">
+                      {isFailed && (
+                        <button
+                          onClick={(e) => handleRetry(e, item.id)}
+                          disabled={retryingId === item.id}
+                          className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-200 border border-red-500/40 text-xs font-bold transition-all active:scale-95"
+                          title="Retry processing"
+                        >
+                          <span className={`material-symbols-outlined text-[16px] ${retryingId === item.id ? 'animate-spin' : ''}`}>
+                            refresh
+                          </span>
+                          Retry
+                        </button>
+                      )}
+
+                      {!item.isDemo && (
+                        <button
+                          onClick={(e) => handleDelete(e, item.id, item.title)}
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-red-400 hover:bg-surface-container-highest transition-colors opacity-80 group-hover:opacity-100"
+                          title="Delete recording"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">delete</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )
+              })
+            )}
           </div>
         </section>
 
@@ -349,7 +607,7 @@ export default function HomePage() {
               <div className="flex flex-col min-w-0">
                 <span className="font-body-md text-body-md text-on-surface font-bold">Smart Semantic Chapters</span>
                 <span className="font-body-sm text-body-sm text-on-surface-variant mt-0.5">
-                  Auto-detected topical segments split prolonged lectures and 3-hour podcasts into logical jump points.
+                  Adaptive TextTiling topic segmentation splits prolonged lectures and podcasts into logical jump points.
                 </span>
               </div>
             </div>

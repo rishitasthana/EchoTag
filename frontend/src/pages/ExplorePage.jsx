@@ -1,8 +1,11 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import AppLayout from '../components/AppLayout'
+import WaveformThumb from '../components/WaveformThumb'
 import { FEATURED_EXPLORE_ITEMS } from '../data/demoData'
+import { getRecentJobs, searchRecordings } from '../api/client'
 import { usePlayer } from '../context/usePlayer'
+import { formatDuration } from '../utils/formatters'
 
 const TOPICS = [
   'All Topics',
@@ -26,6 +29,45 @@ export default function ExplorePage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedTopic, setSelectedTopic] = useState('All Topics')
   const [selectedSpan, setSelectedSpan] = useState('All')
+  const [userJobs, setUserJobs] = useState([])
+  const [semanticResults, setSemanticResults] = useState([])
+  const [isSearching, setIsSearching] = useState(false)
+
+  // Fetch real user jobs
+  useEffect(() => {
+    async function fetchUserJobs() {
+      try {
+        const data = await getRecentJobs()
+        setUserJobs(data.jobs || [])
+      } catch (err) {
+        console.warn('Failed to load user jobs in explore:', err)
+      }
+    }
+    fetchUserJobs()
+  }, [])
+
+  // Debounced semantic search
+  useEffect(() => {
+    if (!searchQuery.trim() || searchQuery.trim().length < 2) {
+      setSemanticResults([])
+      setIsSearching(false)
+      return
+    }
+
+    const timer = setTimeout(async () => {
+      setIsSearching(true)
+      try {
+        const res = await searchRecordings(searchQuery.trim())
+        setSemanticResults(res.results || [])
+      } catch (err) {
+        console.warn('Semantic search error:', err)
+      } finally {
+        setIsSearching(false)
+      }
+    }, 400)
+
+    return () => clearTimeout(timer)
+  }, [searchQuery])
 
   const filteredItems = useMemo(() => {
     return FEATURED_EXPLORE_ITEMS.filter((item) => {
@@ -62,19 +104,19 @@ export default function ExplorePage() {
 
   return (
     <AppLayout subtitle="Explore">
-      <div className="flex flex-col w-full px-4 sm:px-6 pb-12 gap-5">
+      <div className="flex flex-col w-full px-4 sm:px-6 pb-44 gap-5">
         {/* ── Discovery Hero & Search Bar ────────────────────────── */}
         <div className="flex flex-col gap-3 pt-2">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="inline-flex w-2 h-2 rounded-full bg-secondary shadow-[0_0_8px_rgba(83,224,118,0.8)] animate-pulse" />
               <span className="font-label-md text-label-md uppercase tracking-wider text-primary">
-                Acoustic Search Engine
+                Acoustic Semantic Engine
               </span>
             </div>
             <span className="font-code-sm text-code-sm text-on-surface-variant flex items-center gap-1 bg-surface-container-high px-2 py-0.5 rounded-full">
               <span className="material-symbols-outlined text-[14px] text-tertiary">memory</span>
-              Indexed 128 hrs
+              MiniLM Embeddings Active
             </span>
           </div>
 
@@ -87,7 +129,7 @@ export default function ExplorePage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search recordings, topics, transcripts..."
+              placeholder="Search recordings, topics, transcripts semantically..."
               className="w-full h-12 pl-11 pr-20 rounded-xl bg-surface-container text-on-surface placeholder:text-on-surface-variant/60 font-body-md text-body-md focus:outline-none focus:ring-2 focus:ring-primary/40 focus:bg-surface-container-high transition-all shadow-md border border-outline-variant/20"
             />
             <div className="absolute right-2 flex items-center gap-1">
@@ -100,7 +142,7 @@ export default function ExplorePage() {
                 </button>
               )}
               <button
-                onClick={() => showToast('Voice search listening… speak now')}
+                onClick={() => showToast('Voice search ready')}
                 className="w-8 h-8 rounded-lg bg-surface-container-highest/60 hover:bg-surface-container-highest text-on-surface-variant hover:text-primary flex items-center justify-center transition-colors"
               >
                 <span className="material-symbols-outlined text-[18px]">mic</span>
@@ -133,6 +175,52 @@ export default function ExplorePage() {
           </div>
         </div>
 
+        {/* ── Semantic Search Live Matches Rail ──────────────────── */}
+        {searchQuery.trim().length >= 2 && (
+          <div className="flex flex-col gap-2 p-4 rounded-xl bg-gradient-to-br from-surface-container-high via-surface-container to-surface-container-low border border-primary/30 shadow-lg animate-fadeIn">
+            <div className="flex items-center justify-between">
+              <span className="font-headline-sm text-sm font-bold text-primary flex items-center gap-2">
+                <span className="material-symbols-outlined text-[18px]">saved_search</span>
+                Cross-Recording Semantic Matches ({semanticResults.length})
+              </span>
+              {isSearching && <div className="spinner w-4 h-4" />}
+            </div>
+
+            {semanticResults.length === 0 && !isSearching ? (
+              <span className="text-xs text-on-surface-variant">
+                No matching topics or sentences found across stored recordings for "{searchQuery}".
+              </span>
+            ) : (
+              <div className="flex flex-col gap-2 mt-1">
+                {semanticResults.map((match, mIdx) => (
+                  <div
+                    key={mIdx}
+                    onClick={() => navigate(`/player/${match.job_id}`)}
+                    className="p-2.5 rounded-lg bg-surface-container-lowest/80 border border-outline-variant/30 hover:border-primary transition-all cursor-pointer flex items-center justify-between gap-3 group"
+                  >
+                    <div className="flex flex-col min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-xs text-on-surface group-hover:text-primary transition-colors truncate">
+                          {match.title}
+                        </span>
+                        <span className="font-mono text-[10px] text-primary bg-primary/10 px-1.5 py-0.2 rounded border border-primary/20">
+                          [{match.time_formatted}]
+                        </span>
+                      </div>
+                      <p className="text-xs text-on-surface-variant line-clamp-1 mt-0.5">
+                        "{match.snippet}"
+                      </p>
+                    </div>
+                    <span className="material-symbols-outlined text-primary text-[18px] opacity-0 group-hover:opacity-100 transition-opacity">
+                      play_circle
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* ── Tag Filter Scroll Rail ─────────────────────────────── */}
         <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 sm:-mx-6 sm:px-6">
           {TOPICS.map((t) => (
@@ -154,13 +242,51 @@ export default function ExplorePage() {
           ))}
         </div>
 
+        {/* ── User Uploads Section (if any completed) ─────────────── */}
+        {userJobs.filter((j) => j.status === 'done').length > 0 && (
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold flex items-center gap-2">
+                <span className="material-symbols-outlined text-secondary text-[20px]">mic</span>
+                Your Analyzed Recordings ({userJobs.filter((j) => j.status === 'done').length})
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {userJobs
+                .filter((j) => j.status === 'done')
+                .map((job) => (
+                  <div
+                    key={job.job_id}
+                    onClick={() => navigate(`/player/${job.job_id}`)}
+                    className="flex items-center gap-3 p-3 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 transition-all cursor-pointer group"
+                  >
+                    <WaveformThumb seed={job.job_id} status="done" className="w-16 h-16 shrink-0" />
+                    <div className="flex flex-col min-w-0 flex-1">
+                      <span className="font-body-md font-semibold text-on-surface truncate group-hover:text-primary transition-colors">
+                        {job.title}
+                      </span>
+                      <span className="text-xs text-on-surface-variant truncate mt-0.5">
+                        {job.chapters_count === 1 ? '1 chapter' : `${job.chapters_count} chapters`} • {formatDuration(job.duration)}
+                      </span>
+                      <span className="text-[10px] text-secondary mt-1 flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-secondary" />
+                        Ready to play & inspect
+                      </span>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </div>
+        )}
+
         {/* ── Curated Smart Chapters & Explore Grid ──────────────── */}
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="material-symbols-outlined text-primary text-[20px]">auto_read_play</span>
               <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">
-                Curated Smart Chapters ({filteredItems.length})
+                Curated Demonstration Library ({filteredItems.length})
               </h2>
             </div>
             <span className="font-label-sm text-label-sm text-secondary">
@@ -181,6 +307,9 @@ export default function ExplorePage() {
                       alt={item.title}
                       className="w-full h-full object-cover transition-transform group-hover:scale-105"
                     />
+                    <div className="absolute top-1 left-1 px-1 py-0.2 rounded bg-surface-container-lowest/80 text-primary text-[9px] font-mono font-bold">
+                      DEMO
+                    </div>
                     <div className="absolute inset-0 bg-gradient-to-t from-surface-container-lowest/80 via-transparent to-transparent" />
                     <button
                       aria-label="Play recording"
@@ -200,7 +329,7 @@ export default function ExplorePage() {
                         {item.category || 'Audio'}
                       </span>
                       <span className="font-label-sm text-label-sm text-on-surface-variant">
-                        {item.speakers_count || 2} Speakers
+                        {item.speakers_count || 2} Speaker Turns
                       </span>
                     </div>
 
@@ -221,7 +350,7 @@ export default function ExplorePage() {
                   <div className="flex items-center gap-2">
                     <span className="font-label-sm text-label-sm text-on-surface-variant flex items-center gap-1">
                       <span className="material-symbols-outlined text-[14px] text-secondary">segment</span>
-                      {item.chapters?.length || 5} Chapters
+                      {item.chapters?.length === 1 ? '1 chapter' : `${item.chapters?.length || 5} chapters`}
                     </span>
                     <span>•</span>
                     <span className="font-code-sm text-code-sm text-on-surface-variant">

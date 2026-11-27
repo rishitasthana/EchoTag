@@ -46,7 +46,7 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
             </button>
             <button
               aria-label="Notifications"
-              onClick={() => showToast('Neural Audio Engine v4.8 active • 99.4% Acc')}
+              onClick={() => showToast('EchoTag Audio Intelligence Active • Whisper ASR Ready')}
               className="w-11 h-11 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors relative"
             >
               <span className="material-symbols-outlined text-[22px]">notifications</span>
@@ -54,14 +54,15 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
             </button>
             <button
               aria-label="User Profile"
-              onClick={() => showToast('Maya Lin • Pro Intelligence Tier')}
+              onClick={() => {
+                const user = localStorage.getItem('echotag_user') || 'Alex'
+                showToast(`${user} • Audio Intelligence Studio`)
+              }}
               className="w-11 h-11 flex items-center justify-center group"
             >
-              <img
-                alt="Profile"
-                className="w-8 h-8 rounded-full object-cover ring-1 ring-outline-variant/40 group-hover:ring-primary transition-all"
-                src="https://lh3.googleusercontent.com/aida-public/AB6AXuAkSe_ZuqPv9G7rWab9mXaI1W-tOYuM3YYJj-amaOUdQaTo0vbe_f4ahz6wr_93Ij6qS7sZkG3oP1EuND-jAmdU6WlSG1okVuZb8dgGC1wjE9gaw9qv3Ki6wgrZJgYcUEgyjwDUrEm4kLTFKfN4iD3RIPxB9BEFpwNearVUABcnc5j6fddXNJvyaLDOZXzoJ0Ofz6m0rR3mxCViE_OUuTkcrBCRbR-xuGhgF9TqQw"
-              />
+              <div className="w-8 h-8 rounded-full bg-primary/20 border border-primary/40 flex items-center justify-center text-primary font-bold text-xs group-hover:border-primary transition-all">
+                {(localStorage.getItem('echotag_user') || 'Alex').slice(0, 2).toUpperCase()}
+              </div>
             </button>
           </div>
         </div>

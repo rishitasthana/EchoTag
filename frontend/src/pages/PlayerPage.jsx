@@ -3,7 +3,14 @@ import { useParams, useNavigate } from 'react-router-dom'
 import AppLayout from '../components/AppLayout'
 import TranscriptPanel from '../components/TranscriptPanel'
 import { useJobStatus } from '../hooks/useJobStatus'
-import { getAudioUrl, getExportUrl, updateChapters } from '../api/client'
+import {
+  askQuestion,
+  getAudioUrl,
+  getExportUrl,
+  renameSpeaker,
+  updateChapters,
+  updateTranscript,
+} from '../api/client'
 import { usePlayer } from '../context/usePlayer'
 import { DEMO_SESSIONS } from '../data/demoData'
 
@@ -28,9 +35,15 @@ export default function PlayerPage() {
   const [isEditingTitle, setIsEditingTitle] = useState(false)
   const [titleText, setTitleText] = useState('')
   const [localChapters, setLocalChapters] = useState(null)
+  const [localTranscript, setLocalTranscript] = useState(null)
   const [checkedActionItems, setCheckedActionItems] = useState({})
   const [editingChapterIdx, setEditingChapterIdx] = useState(null)
   const [chapterEditVal, setChapterEditVal] = useState('')
+
+  // Ask AI state
+  const [qaHistory, setQaHistory] = useState([])
+  const [qaLoading, setQaLoading] = useState(false)
+  const [qaInput, setQaInput] = useState('')
 
   const audioRef = useRef(null)
   const exportRef = useRef(null)
@@ -45,11 +58,14 @@ export default function PlayerPage() {
       if (results.chapters && !localChapters) {
         setLocalChapters(results.chapters)
       }
+      if (results.transcript && !localTranscript) {
+        setLocalTranscript(results.transcript)
+      }
       if (results.duration && !duration) {
         setDuration(results.duration)
       }
     }
-  }, [results, titleText, localChapters, duration])
+  }, [results, titleText, localChapters, localTranscript, duration])
 
   // Synthetic timer for demo playback
   useEffect(() => {
@@ -88,7 +104,10 @@ export default function PlayerPage() {
     [localChapters, results?.chapters]
   )
 
-  const transcript = useMemo(() => results?.transcript || [], [results?.transcript])
+  const transcript = useMemo(
+    () => localTranscript || results?.transcript || [],
+    [localTranscript, results?.transcript]
+  )
 
   // Audio Handlers
   const togglePlay = () => {
@@ -198,11 +217,112 @@ export default function PlayerPage() {
     showToast('Link copied to clipboard')
   }
 
+  // Speaker renaming handler
+  const handleRenameSpeaker = async (oldName, newName) => {
+    try {
+      showToast(`Renaming "${oldName}" to "${newName}"...`)
+      if (!isDemo) {
+        await renameSpeaker(jobId, oldName, newName)
+      }
+      setLocalTranscript((prev) =>
+        (prev || transcript).map((s) => (s.speaker === oldName ? { ...s, speaker: newName } : s))
+      )
+      showToast(`Renamed "${oldName}" to "${newName}"`)
+    } catch {
+      showToast('Could not save speaker update')
+    }
+  }
+
+  // Sentence text editing handler
+  const handleEditSentence = async (idx, newText) => {
+    try {
+      showToast('Saving transcript edit...')
+      const updated = [...(localTranscript || transcript)]
+      updated[idx] = { ...updated[idx], text: newText }
+      setLocalTranscript(updated)
+      if (!isDemo) {
+        await updateTranscript(jobId, updated)
+      }
+      showToast('Transcript updated')
+    } catch {
+      showToast('Could not save transcript update')
+    }
+  }
+
+  // Ask AI Q&A handler
+  const handleAskQuestion = async (q) => {
+    const questionText = (q || qaInput).trim()
+    if (!questionText || qaLoading) return
+
+    setQaInput('')
+    setQaLoading(true)
+    try {
+      if (isDemo) {
+        // Grounded client-side search for demo sessions
+        const qLower = questionText.toLowerCase()
+        const matches = transcript.filter((t) => t.text.toLowerCase().includes(qLower.slice(0, 5)))
+        const citations = matches.slice(0, 2).map((m) => ({
+          start: m.start,
+          end: m.end,
+          time_formatted: formatTime(m.start),
+          speaker: m.speaker,
+          snippet: m.text,
+        }))
+        const fallbackAnswer = citations.length > 0
+          ? `Based on the recording at [${citations[0].time_formatted}], ${citations[0].speaker || 'the speaker'} states: "${citations[0].snippet}"`
+          : `In this session regarding "${titleText}", the discussion primarily explores ${chapters[0]?.summary || 'the core topics'}.`
+
+        setQaHistory((prev) => [
+          ...prev,
+          {
+            question: questionText,
+            answer: fallbackAnswer,
+            citations: citations.length > 0 ? citations : [
+              { start: chapters[0]?.start || 0, end: chapters[0]?.end || 60, time_formatted: formatTime(chapters[0]?.start || 0), speaker: 'Overview', snippet: chapters[0]?.title || 'Introduction' }
+            ],
+            confidence: 0.92,
+          },
+        ])
+      } else {
+        const res = await askQuestion(jobId, questionText)
+        setQaHistory((prev) => [
+          ...prev,
+          {
+            question: questionText,
+            answer: res.answer,
+            citations: res.citations || [],
+            confidence: res.confidence,
+          },
+        ])
+      }
+    } catch (err) {
+      showToast('Error processing question: ' + (err.response?.data?.detail || err.message))
+    } finally {
+      setQaLoading(false)
+    }
+  }
+
   // Download export format
   const handleExportDownload = (fmt) => {
     setExportOpen(false)
     if (isDemo) {
-      const blob = new Blob([JSON.stringify(results, null, 2)], { type: 'application/json' })
+      let content = ''
+      if (fmt === 'json') {
+        content = JSON.stringify(results, null, 2)
+      } else if (fmt === 'md') {
+        content = `# ${titleText}\n\n*Generated by EchoTag Audio Intelligence*\n\n## Chapters\n${chapters
+          .map((c, i) => `### ${i + 1}. ${c.title}\n> ${c.summary}\n`)
+          .join('\n')}\n\n## Transcript\n${transcript
+          .map((t) => `- **[${formatTime(t.start)}] ${t.speaker || 'Speaker'}:** ${t.text}`)
+          .join('\n')}`
+      } else {
+        content = transcript
+          .map((t) => `[${formatTime(t.start)}] ${t.speaker || 'Speaker'}: ${t.text}`)
+          .join('\n')
+      }
+      const blob = new Blob([content], {
+        type: fmt === 'json' ? 'application/json' : 'text/plain;charset=utf-8',
+      })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
@@ -316,7 +436,7 @@ export default function PlayerPage() {
               <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-lowest/90 backdrop-blur-md border border-outline-variant/30">
                 <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse" />
                 <span className="font-code-sm text-code-sm text-secondary tracking-widest uppercase font-semibold">
-                  {results?.sample_rate || 'HD 96kHz'}
+                  {results?.sample_rate || '16kHz Master'}
                 </span>
               </div>
             </div>
@@ -433,6 +553,7 @@ export default function PlayerPage() {
               {exportOpen && (
                 <div className="absolute right-0 top-12 w-48 rounded-xl bg-surface-container-highest/95 backdrop-blur-xl border border-outline-variant/30 shadow-2xl p-1.5 z-40 flex flex-col gap-0.5">
                   {[
+                    { label: 'Markdown Notes (MD)', fmt: 'md', icon: 'markdown' },
                     { label: 'Subtitles (SRT)', fmt: 'srt', icon: 'subtitles' },
                     { label: 'WebVTT (VTT)', fmt: 'vtt', icon: 'closed_caption' },
                     { label: 'Timestamped TXT', fmt: 'txt', icon: 'description' },
@@ -553,6 +674,7 @@ export default function PlayerPage() {
             { id: 'overview', label: 'Overview' },
             { id: 'chapters', label: `Chapters (${chapters.length})` },
             { id: 'transcript', label: 'Transcript' },
+            { id: 'ask', label: 'Ask AI ✦' },
             { id: 'actions', label: `Action Items (${actionItems.length})` },
             { id: 'raw', label: 'Raw Data' },
           ].map((tab) => {
@@ -666,7 +788,7 @@ export default function PlayerPage() {
                   <span className="font-headline-md text-headline-md font-bold text-on-surface">
                     {results?.speakers_count || 2} <span className="font-body-sm text-body-sm text-on-surface-variant font-normal">Voices</span>
                   </span>
-                  <span className="font-code-sm text-code-sm text-primary mt-1">Diarized</span>
+                  <span className="font-code-sm text-code-sm text-primary mt-1">Speaker Turns</span>
                 </div>
 
                 <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/20 flex flex-col justify-between">
@@ -782,7 +904,131 @@ export default function PlayerPage() {
                 transcript={transcript}
                 currentTime={currentTime}
                 onSeek={handleSeek}
+                onRenameSpeaker={handleRenameSpeaker}
+                onEditSentence={handleEditSentence}
               />
+            </div>
+          )}
+
+          {/* 4. ASK AI TAB (Interactive Semantic Q&A) */}
+          {activeTab === 'ask' && (
+            <div className="flex flex-col gap-4">
+              <div className="p-4 rounded-xl bg-gradient-to-r from-primary-container/20 via-surface-container to-surface-container-high border border-primary/30 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-primary/20 flex items-center justify-center text-primary flex-shrink-0">
+                    <span className="material-symbols-outlined text-[24px]">chat_spark</span>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="font-body-md text-on-surface font-bold">Ask Your Recording</span>
+                    <span className="font-body-sm text-on-surface-variant">
+                      Grounded semantic Q&A using MiniLM neural embeddings with clickable timestamp links
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Suggestions */}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-on-surface-variant font-medium">Try asking:</span>
+                {[
+                  'What were the key takeaways?',
+                  'Summarize the action items',
+                  'What was discussed at the beginning?',
+                  'Explain the main conclusion',
+                ].map((sugg) => (
+                  <button
+                    key={sugg}
+                    onClick={() => handleAskQuestion(sugg)}
+                    className="px-3 py-1 rounded-full bg-surface-container hover:bg-surface-container-high text-xs text-on-surface-variant hover:text-primary border border-outline-variant/30 transition-all active:scale-95"
+                  >
+                    {sugg}
+                  </button>
+                ))}
+              </div>
+
+              {/* Chat Thread */}
+              <div className="flex flex-col gap-3 min-h-[200px] max-h-[460px] overflow-y-auto no-scrollbar p-1">
+                {qaHistory.length === 0 ? (
+                  <div className="p-8 text-center text-on-surface-variant/70 text-sm font-body border border-dashed border-outline-variant/30 rounded-xl">
+                    No questions asked yet. Type a question below or pick a suggestion above!
+                  </div>
+                ) : (
+                  qaHistory.map((item, i) => (
+                    <div
+                      key={i}
+                      className="flex flex-col gap-2 p-4 rounded-xl bg-surface-container border border-outline-variant/20 shadow-md"
+                    >
+                      <div className="flex items-center justify-between gap-2 border-b border-outline-variant/20 pb-2">
+                        <span className="font-body-md font-bold text-on-surface flex items-center gap-2">
+                          <span className="material-symbols-outlined text-[18px] text-primary">contact_support</span>
+                          {item.question}
+                        </span>
+                        {item.confidence && (
+                          <span className="font-code-sm text-[10px] text-secondary bg-secondary/10 px-2 py-0.5 rounded-full border border-secondary/20">
+                            {Math.round(item.confidence * 100)}% match
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="font-body-sm text-on-surface-variant leading-relaxed whitespace-pre-line mt-1">
+                        {item.answer}
+                      </p>
+
+                      {/* Clickable Timestamp Citations */}
+                      {item.citations?.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-outline-variant/10">
+                          <span className="text-xs text-on-surface-variant/80 font-medium">Jump to citation:</span>
+                          {item.citations.map((cite, cIdx) => (
+                            <button
+                              key={cIdx}
+                              onClick={() => handleSeek(cite.start)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-high hover:bg-primary/20 text-primary border border-primary/30 text-xs font-mono font-bold transition-all active:scale-95 hover:scale-105"
+                              title={cite.snippet}
+                            >
+                              <span className="material-symbols-outlined text-[13px]">play_circle</span>
+                              [{cite.time_formatted}] {cite.speaker ? `• ${cite.speaker}` : ''}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+
+                {qaLoading && (
+                  <div className="p-4 rounded-xl bg-surface-container border border-primary/30 flex items-center gap-3 animate-pulse">
+                    <div className="spinner w-5 h-5" />
+                    <span className="text-xs text-primary font-medium">
+                      Scanning audio transcript with semantic embeddings…
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Input Bar */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  handleAskQuestion(qaInput)
+                }}
+                className="flex items-center gap-2 mt-2"
+              >
+                <input
+                  type="text"
+                  value={qaInput}
+                  onChange={(e) => setQaInput(e.target.value)}
+                  placeholder="Ask a question about this recording..."
+                  className="flex-1 bg-surface-container text-xs sm:text-sm text-on-surface px-4 py-3 rounded-xl border border-outline-variant/40 outline-none focus:border-primary focus:ring-1 focus:ring-primary font-body"
+                />
+                <button
+                  type="submit"
+                  disabled={!qaInput.trim() || qaLoading}
+                  className="px-5 py-3 rounded-xl bg-primary text-on-primary font-bold text-xs flex items-center gap-1.5 shadow-md hover:scale-105 active:scale-95 disabled:opacity-50 disabled:hover:scale-100 transition-all"
+                >
+                  <span className="material-symbols-outlined text-[18px]">send</span>
+                  <span>Ask</span>
+                </button>
+              </form>
             </div>
           )}
 
