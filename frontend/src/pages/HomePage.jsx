@@ -4,20 +4,29 @@ import AppLayout from '../components/AppLayout'
 import WaveformThumb from '../components/WaveformThumb'
 import { deleteJob, getRecentJobs, retryJob } from '../api/client'
 import { usePlayer } from '../context/usePlayer'
+import { useAuth } from '../context/useAuth'
 import { formatDuration, formatRelativeTime } from '../utils/formatters'
 
 export default function HomePage() {
   const navigate = useNavigate()
   const { loadTrack, showToast } = usePlayer()
+  const { user, updateUser } = useAuth()
   const [backendJobs, setBackendJobs] = useState([])
   const [activeFilter, setActiveFilter] = useState('All')
   const [sourceFilter, setSourceFilter] = useState('all') // 'all' | 'uploads' | 'demos'
   const [retryingId, setRetryingId] = useState(null)
 
   // Dynamic greeting & user name
-  const [userName, setUserName] = useState(() => localStorage.getItem('echotag_user') || 'Alex')
+  const [userName, setUserName] = useState(() => user?.name || localStorage.getItem('echotag_user') || 'Alex')
   const [isEditingName, setIsEditingName] = useState(false)
   const [nameInput, setNameInput] = useState(userName)
+
+  useEffect(() => {
+    if (user?.name) {
+      setUserName(user.name)
+      setNameInput(user.name)
+    }
+  }, [user?.name])
 
   const greetingPrefix = React.useMemo(() => {
     const hour = new Date().getHours()
@@ -30,6 +39,7 @@ export default function HomePage() {
     const trimmed = nameInput.trim() || 'Alex'
     setUserName(trimmed)
     localStorage.setItem('echotag_user', trimmed)
+    updateUser?.({ name: trimmed })
     setIsEditingName(false)
     showToast(`Name updated to ${trimmed}`)
   }

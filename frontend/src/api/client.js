@@ -5,6 +5,15 @@ const api = axios.create({
   timeout: 600000, // 10 minutes
 })
 
+// Attach Authorization header automatically if token exists in localStorage
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem('echotag_token')
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
 export const uploadAudio = async (file, onUploadProgress) => {
   const formData = new FormData()
   formData.append('file', file)
@@ -70,6 +79,27 @@ export const renameSpeaker = async (jobId, oldSpeaker, newSpeaker) => {
     old_speaker: oldSpeaker,
     new_speaker: newSpeaker,
   })
+  return res.data
+}
+
+// ── Authentication API ───────────────────────────────────────
+export const loginUser = async (email, password) => {
+  const res = await api.post('/auth/login', { email, password })
+  return res.data
+}
+
+export const signupUser = async (name, email, password) => {
+  const res = await api.post('/auth/signup', { name, email, password })
+  return res.data
+}
+
+export const getMe = async () => {
+  const res = await api.get('/auth/me')
+  return res.data
+}
+
+export const demoLogin = async () => {
+  const res = await api.post('/auth/demo')
   return res.data
 }
 

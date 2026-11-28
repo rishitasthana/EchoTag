@@ -25,6 +25,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
 
+from app.api.v1.auth import router as auth_router
 from app.api.v1.exports import router as export_router
 from app.api.v1.schemas import (
     AskQuestionRequest,
@@ -55,6 +56,7 @@ from pipeline.qa_engine import ask_recording, search_all_recordings
 
 router = APIRouter()
 router.include_router(export_router)
+router.include_router(auth_router)
 
 _ALLOWED_MIME_PREFIXES = ("audio/", "video/")  # video/* covers .m4a on many systems
 

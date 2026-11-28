@@ -64,6 +64,11 @@ class Settings(BaseSettings):
     # ── Rate Limiting ─────────────────────────────────────────────────────────
     RATE_LIMIT: str = "10/minute"  # slowapi format
 
+    # ── Authentication ────────────────────────────────────────────────────────
+    JWT_SECRET: str = "echotag-super-secret-jwt-key-2026-acoustic-intelligence"
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
+
     # ── CORS ──────────────────────────────────────────────────────────────────
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]
 

@@ -119,3 +119,29 @@ class SemanticSearchResponse(BaseModel):
     results: list[SemanticSearchResult] = []
 
 
+class SignUpRequest(BaseModel):
+    name: str
+    email: str
+    password: str
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class UserResponse(BaseModel):
+    user_id: str
+    email: str
+    name: str
+    tier: str = "Pro"
+    avatar_url: str | None = None
+    created_at: datetime | None = None
+
+
+class AuthResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserResponse
+
+

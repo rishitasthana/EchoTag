@@ -1,11 +1,26 @@
-import React from 'react'
+import React, { useState, useRef, useEffect } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { usePlayer } from '../context/usePlayer'
+import { useAuth } from '../context/useAuth'
 
 export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Home' }) {
   const location = useLocation()
   const navigate = useNavigate()
   const { currentJobId, isPlaying, trackMeta, togglePlay, currentTime, duration, showToast, toastMessage } = usePlayer()
+  const { user, isAuthenticated, logout } = useAuth()
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+  const profileMenuRef = useRef(null)
+
+  // Close profile dropdown on click outside
+  useEffect(() => {
+    function handleClickOutside(e) {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
+        setProfileMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
 
   const currentPath = location.pathname
   const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
@@ -52,18 +67,96 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
               <span className="material-symbols-outlined text-[22px]">notifications</span>
               <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-secondary shadow-[0_0_8px_rgba(83,224,118,0.8)] animate-pulse" />
             </button>
-            <button
-              aria-label="User Profile"
-              onClick={() => {
-                const user = localStorage.getItem('echotag_user') || 'Alex'
-                showToast(`${user} • Audio Intelligence Studio`)
-              }}
-              className="w-11 h-11 flex items-center justify-center group"
-            >
-              <div className="w-8 h-8 rounded-full bg-primary/20 border border-primary/40 flex items-center justify-center text-primary font-bold text-xs group-hover:border-primary transition-all">
-                {(localStorage.getItem('echotag_user') || 'Alex').slice(0, 2).toUpperCase()}
+            {isAuthenticated ? (
+              <div className="relative" ref={profileMenuRef}>
+                <button
+                  aria-label="User Profile"
+                  onClick={() => setProfileMenuOpen(!profileMenuOpen)}
+                  className="flex items-center gap-2 p-1 rounded-full hover:bg-surface-container transition-all group"
+                >
+                  <div className="w-8 h-8 rounded-full bg-primary/20 border border-primary/40 flex items-center justify-center text-primary font-bold text-xs group-hover:border-primary transition-all">
+                    {(user?.name || 'Alex').slice(0, 2).toUpperCase()}
+                  </div>
+                  <span className="hidden sm:inline font-body-sm text-xs font-semibold text-on-surface truncate max-w-[100px]">
+                    {user?.name?.split(' ')[0] || 'Account'}
+                  </span>
+                  <span className="material-symbols-outlined text-[16px] text-on-surface-variant hidden sm:inline">
+                    expand_more
+                  </span>
+                </button>
+
+                {profileMenuOpen && (
+                  <div className="absolute right-0 top-12 w-64 rounded-2xl bg-surface-container-highest/95 backdrop-blur-2xl border border-outline-variant/30 shadow-2xl p-2 z-50 flex flex-col gap-1 animate-fadeIn">
+                    <div className="p-3 rounded-xl bg-surface-container border border-outline-variant/20 flex flex-col gap-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-xs text-on-surface truncate">
+                          {user?.name || 'Alex Asthana'}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase bg-primary/20 text-primary border border-primary/30">
+                          {user?.tier || 'Pro'}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-on-surface-variant truncate font-mono">
+                        {user?.email || 'user@echotag.ai'}
+                      </span>
+                    </div>
+
+                    <button
+                      onClick={() => {
+                        setProfileMenuOpen(false)
+                        navigate('/upload')
+                      }}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-on-surface hover:bg-surface-container transition-colors text-left"
+                    >
+                      <span className="material-symbols-outlined text-[16px] text-secondary">cloud_upload</span>
+                      <span>Upload Recording</span>
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setProfileMenuOpen(false)
+                        navigate('/explore')
+                      }}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-on-surface hover:bg-surface-container transition-colors text-left"
+                    >
+                      <span className="material-symbols-outlined text-[16px] text-primary">library_music</span>
+                      <span>Explore Library</span>
+                    </button>
+
+                    <div className="h-px bg-outline-variant/20 my-1" />
+
+                    <button
+                      onClick={() => {
+                        setProfileMenuOpen(false)
+                        logout()
+                        showToast('Signed out of EchoTag Studio')
+                        navigate('/login')
+                      }}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-red-300 hover:bg-red-500/10 transition-colors text-left"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">logout</span>
+                      <span>Log Out</span>
+                    </button>
+                  </div>
+                )}
               </div>
-            </button>
+            ) : (
+              <div className="flex items-center gap-2">
+                <Link
+                  to="/login"
+                  className="px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant/30 text-xs font-bold text-on-surface transition-all active:scale-95 flex items-center gap-1"
+                >
+                  <span className="material-symbols-outlined text-[15px]">login</span>
+                  <span>Sign In</span>
+                </Link>
+                <Link
+                  to="/signup"
+                  className="hidden sm:flex px-3.5 py-1.5 rounded-full bg-primary text-on-primary text-xs font-bold shadow hover:scale-105 active:scale-95 transition-all items-center gap-1"
+                >
+                  <span>Sign Up</span>
+                </Link>
+              </div>
+            )}
           </div>
         </div>
       </header>
