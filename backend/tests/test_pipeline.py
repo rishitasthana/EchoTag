@@ -342,7 +342,6 @@ class TestTextTiling:
 
     def test_depth_scores_detects_valley(self):
         import numpy as np
-
         from pipeline.segmentation import _calculate_depth_scores
         # High, then dip in middle, then high
         sims = np.array([0.9, 0.85, 0.3, 0.88, 0.92])

@@ -20,12 +20,14 @@ def _new_job_doc(
     filename: str,
     original_path: str,
     file_hash: str | None = None,
+    user_id: str | None = None,
 ) -> dict[str, Any]:
     return {
         "job_id": job_id,
         "filename": filename,
         "original_path": original_path,
         "file_hash": file_hash,
+        "user_id": user_id,
         "upload_time": datetime.now(UTC),
         "status": "queued",
         "failed_stage": None,
@@ -36,6 +38,8 @@ def _new_job_doc(
         "dead_air_timestamps": [],
         "highlight_clip_path": None,
         "speaker_map": {},
+        "language": None,
+        "language_probability": None,
     }
 
 
@@ -141,12 +145,25 @@ async def update_highlight_path(job_id: str, path: str) -> None:
     )
 
 
-async def list_jobs(skip: int = 0, limit: int = 50) -> list[dict[str, Any]]:
+async def update_job_language(job_id: str, language: str, language_probability: float) -> None:
+    db = get_database()
+    await db[COLLECTION].update_one(
+        {"job_id": job_id},
+        {"$set": {"language": language, "language_probability": language_probability}},
+    )
+
+
+async def list_jobs(user_id: str | None = None, skip: int = 0, limit: int = 50) -> list[dict[str, Any]]:
     """
-    List all jobs, newest first, enriched with accurate titles, duration,
-    actual chapter counts, and real error/failure stages.
+    List jobs, newest first, enriched with accurate titles, duration,
+    actual chapter counts, detected language, and real error/failure stages.
+    If user_id is provided, only return jobs belonging to that user.
     """
     db = get_database()
+    query: dict[str, Any] = {}
+    if user_id:
+        query = {"$or": [{"user_id": user_id}, {"user_id": None}]}
+
     projection = {
         "_id": 0,
         "job_id": 1,
@@ -158,9 +175,12 @@ async def list_jobs(skip: int = 0, limit: int = 50) -> list[dict[str, Any]]:
         "chapters": 1,
         "transcript": 1,
         "file_hash": 1,
+        "language": 1,
+        "language_probability": 1,
+        "user_id": 1,
     }
     cursor = db[COLLECTION].find(
-        {}, projection
+        query, projection
     ).sort("upload_time", -1).skip(skip).limit(limit)
 
     raw_jobs = await cursor.to_list(length=limit)
@@ -200,6 +220,9 @@ async def list_jobs(skip: int = 0, limit: int = 50) -> list[dict[str, Any]]:
             "actions_count": actions_count,
             "duration": round(duration, 1),
             "file_hash": j.get("file_hash"),
+            "language": j.get("language"),
+            "language_probability": j.get("language_probability"),
+            "user_id": j.get("user_id"),
         })
 
     return enriched

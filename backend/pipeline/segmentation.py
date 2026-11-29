@@ -20,10 +20,9 @@ All parameters are read from config.py — no magic numbers in this file.
 from __future__ import annotations
 
 import numpy as np
+from app.core.config import settings
 from scipy.ndimage import gaussian_filter1d
 from sentence_transformers import SentenceTransformer, util
-
-from app.core.config import settings
 
 # ── Module-level singleton ────────────────────────────────────────────────────
 _embed_model: SentenceTransformer | None = None

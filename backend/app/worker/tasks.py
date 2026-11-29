@@ -64,6 +64,7 @@ def process_audio_task(self, job_id: str) -> dict:
     from app.models.job import (
         get_job,
         update_highlight_path,
+        update_job_language,
         update_job_results,
         update_job_status,
         update_job_transcript,
@@ -91,8 +92,12 @@ def process_audio_task(self, job_id: str) -> dict:
         # ── Stage 1: Transcription ─────────────────────────────────────────────
         current_stage = "transcription"
         from pipeline.transcription import transcribe
-        # transcribe() returns BOTH segments (to persist) AND words (in-memory only)
-        segments, words = transcribe(normalized_path)
+        # transcribe() returns TranscriptionResult with segments, words, language, language_probability
+        tr_res = transcribe(normalized_path)
+        segments, words = tr_res.segments, tr_res.words
+        detected_lang = getattr(tr_res, "language", "en")
+        detected_prob = getattr(tr_res, "language_probability", 1.0)
+        _run_async(update_job_language(job_id, detected_lang, detected_prob))
 
         # ── Stage 1b: Sentence Splitting & Speaker Turn Detection ──────────────
         current_stage = "speaker_tagging"

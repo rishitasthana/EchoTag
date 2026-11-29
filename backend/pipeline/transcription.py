@@ -13,9 +13,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from faster_whisper import WhisperModel
-
 from app.core.config import settings
+from faster_whisper import WhisperModel
 
 # ── PyAV Compatibility Patch ──────────────────────────────────────────────────
 # PyAV 14+ removed metadata_errors parameter from av.open(), but faster-whisper
@@ -33,6 +32,31 @@ except Exception:  # noqa: BLE001, S110
 # ── Module-level singleton ────────────────────────────────────────────────────
 # Loaded on first call to transcribe(); None until then.
 _model: WhisperModel | None = None
+
+
+class TranscriptionResult(tuple):
+    """
+    Subclass of tuple (segments, words) providing backward-compatible 2-element
+    unpacking while also exposing detected language metadata.
+    """
+    segments: list[dict]
+    words: list[dict]
+    language: str
+    language_probability: float
+
+    def __new__(
+        cls,
+        segments: list[dict],
+        words: list[dict],
+        language: str = "en",
+        language_probability: float = 1.0,
+    ):
+        obj = super().__new__(cls, (segments, words))
+        obj.segments = segments
+        obj.words = words
+        obj.language = language
+        obj.language_probability = language_probability
+        return obj
 
 
 def _get_model() -> WhisperModel:
@@ -100,5 +124,11 @@ def transcribe(audio_path: str | Any) -> tuple[list[dict], list[dict]]:
                         "word": word_text,
                     })
 
-    print(f"[transcription] Done. {len(segments)} segments, {len(words)} words detected.")
-    return segments, words
+    detected_language = getattr(_info, "language", "en") or "en"
+    detected_prob = round(float(getattr(_info, "language_probability", 1.0) or 1.0), 3)
+
+    print(
+        f"[transcription] Done. {len(segments)} segments, {len(words)} words detected. "
+        f"Language: '{detected_language}' (confidence: {detected_prob * 100:.1f}%)"
+    )
+    return TranscriptionResult(segments, words, language=detected_language, language_probability=detected_prob)
