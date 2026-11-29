@@ -59,3 +59,4 @@
 - **2026-11-26**: refactor(copy): standardize singular and plural chapter formatting across all screens
 - **2026-11-27**: refactor(copy): update studio sample dataset cards with DEMO chips and speaker turns
 - **2026-11-28**: fix(schemas): add default factory tolerance for sentence_indices in Chapter schema
+- **2026-11-29**: test(api): add export stability tests and schema tolerance verification
