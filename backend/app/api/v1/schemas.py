@@ -11,6 +11,11 @@ class UploadResponse(BaseModel):
     message: str = "Job queued for processing"
 
 
+class ImportUrlRequest(BaseModel):
+    url: str
+    force: bool = False
+
+
 class StatusResponse(BaseModel):
     job_id: str
     status: str
@@ -44,6 +49,9 @@ class JobResult(BaseModel):
     status: str
     error: str | None = None
     failed_stage: str | None = None
+    user_id: str | None = None
+    language: str | None = None
+    language_probability: float | None = None
     transcript: list[TranscriptSegment] = []
     chapters: list[Chapter] = []
     filler_timestamps: list[float] = []
@@ -60,6 +68,9 @@ class JobSummaryItem(BaseModel):
     status: str
     error: str | None = None
     failed_stage: str | None = None
+    user_id: str | None = None
+    language: str | None = None
+    language_probability: float | None = None
     chapters_count: int = 0
     actions_count: int = 0
     duration: float = 0.0

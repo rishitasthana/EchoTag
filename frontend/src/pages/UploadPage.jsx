@@ -1,20 +1,25 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import AppLayout from '../components/AppLayout'
-import { getStatus, uploadAudio } from '../api/client'
+import { getJobEventsUrl, getStatus, importUrlAudio, uploadAudio } from '../api/client'
 import { usePlayer } from '../context/usePlayer'
 
 export default function UploadPage() {
   const navigate = useNavigate()
   const { showToast } = usePlayer()
 
+  // Ingestion Mode Tab: 'file' | 'mic' | 'url'
+  const [activeTab, setActiveTab] = useState('file')
+
   // State
   const [file, setFile] = useState(null)
+  const [remoteUrl, setRemoteUrl] = useState('')
   const [isDragging, setIsDragging] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [activeJobId, setActiveJobId] = useState(null)
   const [pipelineProgress, setPipelineProgress] = useState(0)
   const [currentStep, setCurrentStep] = useState(1)
+  const [stepDetail, setStepDetail] = useState('Initializing...')
   const [errorMessage, setErrorMessage] = useState(null)
 
   // In-Browser Live Microphone Recording state
@@ -31,48 +36,128 @@ export default function UploadPage() {
   const [enableFillers, setEnableFillers] = useState(true)
 
   const fileInputRef = useRef(null)
+  const eventSourceRef = useRef(null)
   const pollIntervalRef = useRef(null)
 
-  // ── Polling logic when job is active ────────────────────────
+  // ── SSE Live Pipeline Progress with graceful polling fallback ───────
   useEffect(() => {
     if (!activeJobId) return
 
-    async function poll() {
-      try {
-        const data = await getStatus(activeJobId)
-        if (data.status === 'done') {
-          setPipelineProgress(100)
-          setCurrentStep(5)
-          clearInterval(pollIntervalRef.current)
-          showToast('Audio intelligence pipeline complete!')
-          setTimeout(() => {
-            navigate(`/player/${activeJobId}`)
-          }, 1000)
-        } else if (data.status === 'failed') {
-          clearInterval(pollIntervalRef.current)
-          setErrorMessage(data.error || 'Audio processing pipeline failed.')
-          setUploading(false)
-        } else {
-          // Progress advancement based on backend status
-          if (data.status === 'transcribing') {
+    let isSubscribed = true
+    const sseUrl = getJobEventsUrl(activeJobId)
+
+    // Helper to handle completion
+    const handleJobCompletion = () => {
+      setPipelineProgress(100)
+      setCurrentStep(5)
+      setStepDetail('Pipeline complete! Loading interactive player...')
+      showToast('Audio intelligence pipeline complete!')
+      setTimeout(() => {
+        if (isSubscribed) {
+          navigate(`/player/${activeJobId}`)
+        }
+      }, 1000)
+    }
+
+    // Helper to handle failure
+    const handleJobFailure = (err) => {
+      setErrorMessage(err || 'Audio processing pipeline failed.')
+      setUploading(false)
+    }
+
+    function startFallbackPolling() {
+      if (pollIntervalRef.current) return
+      pollIntervalRef.current = setInterval(async () => {
+        if (!isSubscribed) return
+        try {
+          const data = await getStatus(activeJobId)
+          if (data.status === 'done') {
+            clearInterval(pollIntervalRef.current)
+            handleJobCompletion()
+          } else if (data.status === 'failed') {
+            clearInterval(pollIntervalRef.current)
+            handleJobFailure(data.error)
+          } else if (data.status === 'transcribing') {
             setPipelineProgress(40)
             setCurrentStep(2)
           } else if (data.status === 'segmenting') {
-            setPipelineProgress(65)
+            setPipelineProgress(70)
             setCurrentStep(3)
           } else if (data.status === 'summarizing') {
             setPipelineProgress(85)
             setCurrentStep(4)
           }
+        } catch (err) {
+          console.warn('Status poll error:', err)
         }
-      } catch (err) {
-        console.warn('Status poll error:', err)
-      }
+      }, 2000)
     }
 
-    poll()
-    pollIntervalRef.current = setInterval(poll, 2500)
-    return () => clearInterval(pollIntervalRef.current)
+    // Attempt Server-Sent Events (SSE)
+    if (typeof window !== 'undefined' && window.EventSource) {
+      try {
+        const es = new EventSource(sseUrl)
+        eventSourceRef.current = es
+
+        es.onmessage = (event) => {
+          if (!isSubscribed) return
+          try {
+            const data = JSON.parse(event.data)
+            const st = data.status
+
+            if (st === 'done') {
+              es.close()
+              handleJobCompletion()
+            } else if (st === 'failed') {
+              es.close()
+              handleJobFailure(data.error)
+            } else if (st === 'transcribing') {
+              setPipelineProgress(40)
+              setCurrentStep(2)
+              setStepDetail('Whisper ASR: transcribing sentence tokens...')
+            } else if (st === 'speaker_tagging') {
+              setPipelineProgress(55)
+              setCurrentStep(2)
+              setStepDetail('Speaker Tagging: clustering conversational turns...')
+            } else if (st === 'segmenting') {
+              setPipelineProgress(70)
+              setCurrentStep(3)
+              setStepDetail('TextTiling: computing semantic depth boundaries...')
+            } else if (st === 'summarizing') {
+              setPipelineProgress(85)
+              setCurrentStep(4)
+              setStepDetail('DistilBART: generating executive summaries...')
+            } else if (st === 'audio_analysis') {
+              setPipelineProgress(92)
+              setCurrentStep(4)
+              setStepDetail('Analytics: detecting filler words & dead air...')
+            }
+          } catch (parseErr) {
+            console.warn('SSE parse error:', parseErr)
+          }
+        }
+
+        es.onerror = () => {
+          // If SSE encounters an issue, close and start fallback polling
+          es.close()
+          startFallbackPolling()
+        }
+      } catch {
+        startFallbackPolling()
+      }
+    } else {
+      startFallbackPolling()
+    }
+
+    return () => {
+      isSubscribed = false
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close()
+      }
+      if (pollIntervalRef.current) {
+        clearInterval(pollIntervalRef.current)
+      }
+    }
   }, [activeJobId, navigate, showToast])
 
   const handleDragOver = (e) => {
@@ -105,13 +190,14 @@ export default function UploadPage() {
     setErrorMessage(null)
     setPipelineProgress(15)
     setCurrentStep(1)
+    setStepDetail('Uploading & normalizing audio format...')
 
     try {
       showToast(`Uploading ${selectedFile.name}…`)
       const res = await uploadAudio(selectedFile)
 
       if (res.message && res.message.includes('Duplicate')) {
-        showToast('Existing recording found with matching fingerprint. Navigating…')
+        showToast('Matching audio fingerprint found. Navigating to player…')
         setTimeout(() => {
           navigate(`/player/${res.job_id}`)
         }, 800)
@@ -119,13 +205,49 @@ export default function UploadPage() {
       }
 
       setActiveJobId(res.job_id)
-      setPipelineProgress(35)
-      setCurrentStep(2)
+      setPipelineProgress(30)
+      setCurrentStep(1)
+      setStepDetail('Queued for audio normalization & transcription...')
     } catch (err) {
       setUploading(false)
       const detail = err.response?.data?.detail || err.message || 'Upload failed'
       setErrorMessage(detail)
       showToast(`Upload failed: ${detail}`)
+    }
+  }
+
+  const handleImportUrl = async (e) => {
+    e.preventDefault()
+    if (!remoteUrl.trim()) return
+
+    setUploading(true)
+    setErrorMessage(null)
+    setPipelineProgress(15)
+    setCurrentStep(1)
+    setFile({ name: remoteUrl })
+    setStepDetail('Fetching audio stream from remote URL...')
+
+    try {
+      showToast('Downloading audio from stream URL…')
+      const res = await importUrlAudio(remoteUrl.trim())
+
+      if (res.message && res.message.includes('Duplicate')) {
+        showToast('Existing recording found. Navigating to player…')
+        setTimeout(() => {
+          navigate(`/player/${res.job_id}`)
+        }, 800)
+        return
+      }
+
+      setActiveJobId(res.job_id)
+      setPipelineProgress(30)
+      setCurrentStep(1)
+      setStepDetail('Audio stream retrieved. Dispatched to pipeline...')
+    } catch (err) {
+      setUploading(false)
+      const detail = err.response?.data?.detail || err.message || 'URL import failed'
+      setErrorMessage(detail)
+      showToast(`URL import failed: ${detail}`)
     }
   }
 
@@ -194,107 +316,193 @@ export default function UploadPage() {
           <div className="inline-flex items-center gap-1.5 self-center sm:self-start px-2.5 py-0.5 rounded-full bg-secondary/15 text-secondary w-fit">
             <span className="w-1.5 h-1.5 rounded-full bg-secondary shadow-[0_0_8px_rgba(83,224,118,0.8)] animate-pulse" />
             <span className="font-code-sm text-code-sm uppercase tracking-wider text-[10px]">
-              Pipeline Ready
+              Pipeline Ready • SSE Enabled
             </span>
           </div>
           <h1 className="font-headline-lg-mobile text-headline-lg-mobile sm:text-headline-lg text-on-surface font-extrabold tracking-tight">
             Ingest & Analyze Audio
           </h1>
           <p className="font-body-md text-body-md text-on-surface-variant max-w-xl">
-            Upload raw audio files or record directly from your microphone. EchoTag extracts word-aligned transcripts, speaker turns, and executive summaries.
+            Upload files, record via microphone, or stream directly from YouTube and podcast URLs. EchoTag delivers word-aligned transcripts, speaker turns, semantic chapters, and executive notes.
           </p>
         </div>
 
-        {/* ── Main Upload Interaction Zone ────────────────────────── */}
+        {/* ── Main Ingestion Interaction Zone ──────────────────────── */}
         {!uploading ? (
           <div className="flex flex-col gap-6">
-            {/* Drag & Drop Target Box */}
-            <section
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onDrop={handleDrop}
-              onClick={() => !isRecording && fileInputRef.current?.click()}
-              className={`relative rounded-2xl p-8 sm:p-12 border-2 border-dashed transition-all flex flex-col items-center justify-center text-center cursor-pointer group overflow-hidden ${
-                isDragging
-                  ? 'border-primary bg-primary/10 scale-[1.01]'
-                  : 'border-outline-variant/40 bg-surface-container hover:bg-surface-container-high hover:border-outline'
-              }`}
-            >
-              {/* Backglow Blob */}
-              <div className="absolute inset-0 bg-radial-gradient from-primary/10 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" />
+            {/* Tab Selector */}
+            <div className="flex items-center gap-2 p-1 rounded-xl bg-surface-container border border-outline-variant/30 w-fit">
+              <button
+                type="button"
+                onClick={() => setActiveTab('file')}
+                className={`px-4 py-2 rounded-lg font-label-md text-label-md flex items-center gap-2 transition-all ${
+                  activeTab === 'file'
+                    ? 'bg-primary text-on-primary shadow-md'
+                    : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[18px]">upload_file</span>
+                Audio File
+              </button>
 
-              <div className="relative z-10 flex flex-col items-center gap-4 max-w-md">
-                {/* Visualizer Art SVG */}
-                <div className="w-20 h-20 rounded-2xl bg-surface-container-high border border-outline-variant/30 flex items-center justify-center group-hover:scale-110 transition-transform shadow-lg">
-                  <svg
-                    className="w-10 h-10"
-                    fill="none"
-                    viewBox="0 0 120 40"
-                    xmlns="http://www.w3.org/2000/svg"
-                  >
-                    <rect className="animate-pulse" fill="#53E076" height="16" rx="1.5" style={{ animationDuration: '0.9s' }} width="3" x="7" y="12" />
-                    <rect className="animate-pulse" fill="#53E076" height="28" rx="1.5" style={{ animationDuration: '1.3s' }} width="3" x="14" y="6" />
-                    <rect className="animate-pulse" fill="#53E076" height="12" rx="1.5" style={{ animationDuration: '1.0s' }} width="3" x="21" y="14" />
-                    <rect className="animate-pulse" fill="#53E076" height="20" rx="1.5" style={{ animationDuration: '1.4s' }} width="3" x="28" y="10" />
-                    <rect className="animate-pulse" fill="#53E076" height="32" rx="1.5" style={{ animationDuration: '0.8s' }} width="3" x="35" y="4" />
-                    <rect className="animate-pulse" fill="#AB73FF" height="24" rx="1.5" style={{ animationDuration: '1.5s' }} width="3" x="49" y="8" />
-                    <rect className="animate-pulse" fill="#AB73FF" height="36" rx="1.5" style={{ animationDuration: '0.95s' }} width="3" x="56" y="2" />
-                    <rect className="animate-pulse" fill="#AB73FF" height="18" rx="1.5" style={{ animationDuration: '1.25s' }} width="3" x="63" y="11" />
-                    <rect className="animate-pulse" fill="#53E076" height="24" rx="1.5" style={{ animationDuration: '1.1s' }} width="3" x="70" y="8" />
-                    <rect className="animate-pulse" fill="#53E076" height="34" rx="1.5" style={{ animationDuration: '0.85s' }} width="3" x="77" y="3" />
-                  </svg>
+              <button
+                type="button"
+                onClick={() => setActiveTab('mic')}
+                className={`px-4 py-2 rounded-lg font-label-md text-label-md flex items-center gap-2 transition-all ${
+                  activeTab === 'mic'
+                    ? 'bg-primary text-on-primary shadow-md'
+                    : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[18px]">mic</span>
+                Microphone
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('url')}
+                className={`px-4 py-2 rounded-lg font-label-md text-label-md flex items-center gap-2 transition-all ${
+                  activeTab === 'url'
+                    ? 'bg-primary text-on-primary shadow-md'
+                    : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[18px]">link</span>
+                URL / Stream
+              </button>
+            </div>
+
+            {/* TAB 1: FILE DRAG & DROP */}
+            {activeTab === 'file' && (
+              <section
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                onClick={() => fileInputRef.current?.click()}
+                className={`relative rounded-2xl p-8 sm:p-12 border-2 border-dashed transition-all flex flex-col items-center justify-center text-center cursor-pointer group overflow-hidden ${
+                  isDragging
+                    ? 'border-primary bg-primary/10 scale-[1.01]'
+                    : 'border-outline-variant/40 bg-surface-container hover:bg-surface-container-high hover:border-outline'
+                }`}
+              >
+                <div className="relative z-10 flex flex-col items-center gap-4 max-w-md">
+                  <div className="w-20 h-20 rounded-2xl bg-surface-container-high border border-outline-variant/30 flex items-center justify-center group-hover:scale-110 transition-transform shadow-lg">
+                    <span className="material-symbols-outlined text-4xl text-primary">cloud_upload</span>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <span className="font-headline-sm text-headline-sm text-on-surface font-bold group-hover:text-primary transition-colors">
+                      Drop audio files here or browse
+                    </span>
+                    <span className="font-body-sm text-body-sm text-on-surface-variant">
+                      Supports MP3, WAV, M4A, FLAC, OGG, AAC up to 500MB
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center gap-3 mt-3" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-6 py-2.5 rounded-full bg-secondary text-on-secondary font-label-md text-label-md shadow-[0_0_18px_rgba(83,224,118,0.4)] hover:scale-105 active:scale-95 transition-all flex items-center gap-2"
+                    >
+                      <span className="material-symbols-outlined text-[18px]">folder_open</span>
+                      Select File from Computer
+                    </button>
+                  </div>
+
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="audio/*,.m4a,.wav,.mp3,.flac,.ogg,.aac"
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+                </div>
+              </section>
+            )}
+
+            {/* TAB 2: LIVE MICROPHONE RECORDING */}
+            {activeTab === 'mic' && (
+              <section className="rounded-2xl p-8 sm:p-12 border border-outline-variant/30 bg-surface-container flex flex-col items-center justify-center text-center gap-6">
+                <div className="w-24 h-24 rounded-full bg-surface-container-high border border-outline-variant/40 flex items-center justify-center shadow-xl relative">
+                  {isRecording && (
+                    <span className="absolute inset-0 rounded-full bg-red-500/20 animate-ping" />
+                  )}
+                  <span className={`material-symbols-outlined text-5xl ${isRecording ? 'text-red-500 animate-pulse' : 'text-primary'}`}>
+                    mic
+                  </span>
                 </div>
 
-                <div className="flex flex-col gap-1">
-                  <span className="font-headline-sm text-headline-sm text-on-surface font-bold group-hover:text-primary transition-colors">
-                    Drop audio files here or browse
+                <div className="flex flex-col gap-1 max-w-md">
+                  <span className="font-headline-sm text-headline-sm text-on-surface font-bold">
+                    {isRecording ? `Recording in progress: ${formatRecTime(recordingSeconds)}` : 'Record Audio from Browser'}
                   </span>
-                  <span className="font-body-sm text-body-sm text-on-surface-variant">
-                    Supports MP3, WAV, M4A, FLAC, OGG, AAC up to 500MB
-                  </span>
+                  <p className="font-body-sm text-body-sm text-on-surface-variant">
+                    {isRecording
+                      ? 'Speak clearly into your microphone. When finished, click Stop to process immediately.'
+                      : 'Capture meetings, classroom lectures, or personal thoughts directly with zero file uploads.'}
+                  </p>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-center gap-3 mt-3" onClick={(e) => e.stopPropagation()}>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="px-6 py-2.5 rounded-full bg-secondary text-on-secondary font-label-md text-label-md shadow-[0_0_18px_rgba(83,224,118,0.4)] hover:scale-105 active:scale-95 transition-all flex items-center gap-2"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">folder_open</span>
-                    Select File from Computer
-                  </button>
-
-                  {/* Browser Live Microphone Recording Button */}
+                <div className="flex items-center gap-4">
                   {isRecording ? (
                     <button
                       type="button"
                       onClick={stopRecording}
-                      className="px-6 py-2.5 rounded-full bg-red-500 hover:bg-red-600 text-white font-label-md text-label-md shadow-[0_0_18px_rgba(239,68,68,0.6)] animate-pulse flex items-center gap-2"
+                      className="px-8 py-3 rounded-full bg-red-500 hover:bg-red-600 text-white font-label-md text-label-md shadow-[0_0_24px_rgba(239,68,68,0.6)] animate-pulse flex items-center gap-2 hover:scale-105 transition-all"
                     >
-                      <span className="w-2.5 h-2.5 rounded-full bg-white animate-ping" />
-                      Stop Recording ({formatRecTime(recordingSeconds)})
+                      <span className="w-3 h-3 rounded-full bg-white" />
+                      Stop & Analyze ({formatRecTime(recordingSeconds)})
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={startRecording}
-                      className="px-6 py-2.5 rounded-full bg-surface-container-highest hover:bg-surface-container-high border border-outline-variant/30 text-on-surface font-label-md text-label-md flex items-center gap-2 hover:scale-105 active:scale-95 transition-all"
+                      className="px-8 py-3 rounded-full bg-primary hover:bg-primary-hover text-on-primary font-label-md text-label-md shadow-[0_0_20px_rgba(171,115,255,0.4)] flex items-center gap-2 hover:scale-105 transition-all"
                     >
-                      <span className="material-symbols-outlined text-[18px] text-red-400">mic</span>
-                      Record from Microphone
+                      <span className="material-symbols-outlined text-[20px]">mic</span>
+                      Start Recording
                     </button>
                   )}
                 </div>
+              </section>
+            )}
 
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="audio/*,.m4a,.wav,.mp3,.flac,.ogg,.aac"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-              </div>
-            </section>
+            {/* TAB 3: STREAM & URL IMPORT */}
+            {activeTab === 'url' && (
+              <section className="rounded-2xl p-8 sm:p-12 border border-outline-variant/30 bg-surface-container flex flex-col items-center justify-center text-center gap-6">
+                <div className="w-20 h-20 rounded-2xl bg-surface-container-high border border-outline-variant/30 flex items-center justify-center shadow-lg">
+                  <span className="material-symbols-outlined text-4xl text-primary">link</span>
+                </div>
+
+                <div className="flex flex-col gap-1 max-w-md">
+                  <span className="font-headline-sm text-headline-sm text-on-surface font-bold">
+                    Import from Web or YouTube Link
+                  </span>
+                  <p className="font-body-sm text-body-sm text-on-surface-variant">
+                    Paste a direct audio link, podcast feed URL, or YouTube video to ingest the audio stream automatically.
+                  </p>
+                </div>
+
+                <form onSubmit={handleImportUrl} className="flex flex-col sm:flex-row items-center gap-3 w-full max-w-lg">
+                  <input
+                    type="url"
+                    required
+                    placeholder="https://www.youtube.com/watch?v=... or direct .mp3"
+                    value={remoteUrl}
+                    onChange={(e) => setRemoteUrl(e.target.value)}
+                    className="flex-1 h-12 px-4 rounded-xl bg-surface-container-highest border border-outline-variant/40 text-on-surface font-body-sm text-body-sm focus:outline-none focus:ring-2 focus:ring-primary w-full"
+                  />
+                  <button
+                    type="submit"
+                    className="h-12 px-6 rounded-xl bg-secondary text-on-secondary font-label-md text-label-md shadow-[0_0_16px_rgba(83,224,118,0.3)] hover:scale-105 active:scale-95 transition-all flex items-center gap-2 whitespace-nowrap w-full sm:w-auto justify-center"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">download</span>
+                    Fetch & Analyze
+                  </button>
+                </form>
+              </section>
+            )}
 
             {/* Quick Demo Shortcuts */}
             <section className="flex flex-col gap-2">
@@ -423,21 +631,21 @@ export default function UploadPage() {
             </section>
           </div>
         ) : (
-          /* ── In-Flight Pipeline Visualization ─────────────────── */
+          /* ── In-Flight Pipeline Visualization with Live SSE Updates ── */
           <div className="flex flex-col gap-6 p-6 sm:p-8 rounded-2xl bg-surface-container border border-outline-variant/30 shadow-2xl">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="spinner w-8 h-8" />
                 <div className="flex flex-col">
                   <span className="font-headline-sm text-headline-sm text-on-surface font-bold">
-                    Analyzing: {file?.name || 'Live Recording'}
+                    Analyzing: {file?.name || 'Audio Recording'}
                   </span>
-                  <span className="font-label-sm text-label-sm text-on-surface-variant">
-                    Job ID: {activeJobId || 'Allocating…'}
+                  <span className="font-label-sm text-label-sm text-secondary font-mono">
+                    {stepDetail}
                   </span>
                 </div>
               </div>
-              <span className="font-mono text-sm text-secondary font-bold">
+              <span className="font-mono text-base text-secondary font-bold">
                 {pipelineProgress}%
               </span>
             </div>
@@ -445,7 +653,7 @@ export default function UploadPage() {
             {/* Overall Progress Bar */}
             <div className="w-full h-2 rounded-full bg-surface-container-highest overflow-hidden">
               <div
-                className="h-full bg-secondary rounded-full shadow-[0_0_12px_rgba(83,224,118,0.8)] transition-all duration-300"
+                className="h-full bg-secondary rounded-full shadow-[0_0_12px_rgba(83,224,118,0.8)] transition-all duration-500 ease-out"
                 style={{ width: `${pipelineProgress}%` }}
               />
             </div>
@@ -456,7 +664,7 @@ export default function UploadPage() {
                 { step: 1, title: 'Upload & Normalization', desc: '16kHz Mono conversion' },
                 { step: 2, title: 'Whisper Transcription', desc: 'Word-aligned tokens' },
                 { step: 3, title: 'Semantic Chaptering', desc: 'TextTiling depth scoring' },
-                { step: 4, title: 'DistilBART Summary', desc: 'Executive synthesis' },
+                { step: 4, title: 'Synthesis & Analytics', desc: 'Summaries, fillers & dead air' },
               ].map((s) => {
                 const isPassed = currentStep > s.step || pipelineProgress === 100
                 const isCurrent = currentStep === s.step && pipelineProgress < 100
@@ -497,7 +705,7 @@ export default function UploadPage() {
                       setUploading(false)
                       setErrorMessage(null)
                     }}
-                    className="mt-2 self-start px-3 py-1 rounded bg-surface-container text-on-surface text-xs font-bold"
+                    className="mt-2 self-start px-3 py-1 rounded bg-surface-container text-on-surface text-xs font-bold hover:bg-surface-container-high transition-colors"
                   >
                     Dismiss & Try Again
                   </button>

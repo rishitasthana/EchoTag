@@ -39,6 +39,13 @@ export const getAudioUrl = (jobId) => `/api/v1/audio/${jobId}`
 
 export const getExportUrl = (jobId, format) => `/api/v1/export/${jobId}/${format}`
 
+export const importUrlAudio = async (url, force = false) => {
+  const res = await api.post('/import-url', { url, force })
+  return res.data
+}
+
+export const getJobEventsUrl = (jobId) => `/api/v1/jobs/${jobId}/events`
+
 export const updateChapters = async (jobId, chapters) => {
   const res = await api.put(`/chapters/${jobId}`, { chapters })
   return res.data

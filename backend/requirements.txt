@@ -29,10 +29,11 @@ nltk>=3.8.1                    # sent_tokenize for sentence boundary splitting
 # (torch is NOT listed here to avoid pip picking the wrong index automatically)
 transformers>=4.41.0
 
-# ── Audio processing ───────────────────────────────────────────────────────────
+# ── Audio processing & Ingestion ──────────────────────────────────────────
 librosa>=0.10.0
 pydub>=0.25.1
 soundfile>=0.12.1              # librosa backend for loading audio
+yt-dlp>=2024.0.0               # YouTube & stream URL ingestion
 
 # ── Scientific computing ───────────────────────────────────────────────────────
 numpy>=1.26.0
