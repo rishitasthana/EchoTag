@@ -334,12 +334,83 @@ export default function PlayerPage() {
     }
 
     const downloadUrl = getExportUrl(jobId, fmt)
+    if (fmt === 'html') {
+      window.open(downloadUrl, '_blank')
+      showToast('Opened printable executive summary')
+      return
+    }
+
     const a = document.createElement('a')
     a.href = downloadUrl
     a.download = `${titleText || 'session'}.${fmt}`
     a.click()
     showToast(`Downloaded ${fmt.toUpperCase()} export`)
   }
+
+  // ── Audio Analytics Calculations ─────────────────────────────────
+  const analyticsData = React.useMemo(() => {
+    const talkStats = {}
+    const totalTime = duration || results?.duration || 3252
+    const fillerList = results?.filler_timestamps || []
+    const deadAirList = results?.dead_air_timestamps || []
+
+    let totalWords = 0
+    const wordFrequency = {}
+
+    transcript.forEach((seg) => {
+      const spk = seg.speaker || 'Speaker 1'
+      if (!talkStats[spk]) {
+        talkStats[spk] = { name: spk, duration: 0, wordCount: 0, turnCount: 0 }
+      }
+      const segDur = Math.max(0, (seg.end || 0) - (seg.start || 0))
+      talkStats[spk].duration += segDur
+      talkStats[spk].turnCount += 1
+
+      const words = (seg.text || '').toLowerCase().match(/\b\w+\b/g) || []
+      talkStats[spk].wordCount += words.length
+      totalWords += words.length
+
+      words.forEach((w) => {
+        if (w.length > 3) {
+          wordFrequency[w] = (wordFrequency[w] || 0) + 1
+        }
+      })
+    })
+
+    const palette = [
+      { text: 'text-primary', bar: 'bg-primary', border: 'border-primary/40', badge: 'bg-primary/10' },
+      { text: 'text-secondary', bar: 'bg-secondary', border: 'border-secondary/40', badge: 'bg-secondary/10' },
+      { text: 'text-sky-400', bar: 'bg-sky-400', border: 'border-sky-400/40', badge: 'bg-sky-400/10' },
+      { text: 'text-pink-400', bar: 'bg-pink-400', border: 'border-pink-400/40', badge: 'bg-pink-400/10' },
+    ]
+
+    const speakers = Object.values(talkStats).map((s, idx) => {
+      const percentage = Math.min(100, Math.round((s.duration / totalTime) * 100))
+      const wpm = s.duration > 0 ? Math.round((s.wordCount / (s.duration / 60))) : 0
+      const color = palette[idx % palette.length]
+      return { ...s, percentage, wpm, color }
+    })
+
+    const totalDeadAirSec = deadAirList.reduce((acc, curr) => acc + Math.max(0, (curr.end || 0) - (curr.start || 0)), 0)
+    const deadAirPct = Math.min(100, Math.round((totalDeadAirSec / totalTime) * 100))
+    const fillerRatePerMin = totalTime > 0 ? (fillerList.length / (totalTime / 60)).toFixed(1) : '0.0'
+
+    const topKeywords = Object.entries(wordFrequency)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([word, count]) => ({ word, count }))
+
+    return {
+      speakers,
+      totalWords,
+      fillersCount: fillerList.length,
+      fillerRatePerMin,
+      deadAirSpans: deadAirList.length,
+      totalDeadAirSec: Math.round(totalDeadAirSec),
+      deadAirPct,
+      topKeywords,
+    }
+  }, [transcript, duration, results?.duration, results?.filler_timestamps, results?.dead_air_timestamps])
 
   // ── Loading & Error States ───────────────────────────────────────
   if (isLoading) {
@@ -494,6 +565,16 @@ export default function PlayerPage() {
                 <span>{results?.speakers_count || 2} Speakers</span>
                 <span>•</span>
                 <span className="text-primary font-semibold">{chapters.length} Chapters</span>
+                {results?.language && (
+                  <>
+                    <span>•</span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 font-code-sm text-xs border border-purple-500/30">
+                      <span className="material-symbols-outlined text-[13px]">translate</span>
+                      {results.language.toUpperCase()}
+                      {results.language_probability ? ` (${Math.round(results.language_probability * 100)}%)` : ''}
+                    </span>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -553,6 +634,7 @@ export default function PlayerPage() {
               {exportOpen && (
                 <div className="absolute right-0 top-12 w-48 rounded-xl bg-surface-container-highest/95 backdrop-blur-xl border border-outline-variant/30 shadow-2xl p-1.5 z-40 flex flex-col gap-0.5">
                   {[
+                    { label: 'Printable Notes (HTML/PDF)', fmt: 'html', icon: 'picture_as_pdf' },
                     { label: 'Markdown Notes (MD)', fmt: 'md', icon: 'markdown' },
                     { label: 'Subtitles (SRT)', fmt: 'srt', icon: 'subtitles' },
                     { label: 'WebVTT (VTT)', fmt: 'vtt', icon: 'closed_caption' },
@@ -674,6 +756,7 @@ export default function PlayerPage() {
             { id: 'overview', label: 'Overview' },
             { id: 'chapters', label: `Chapters (${chapters.length})` },
             { id: 'transcript', label: 'Transcript' },
+            { id: 'analytics', label: 'Analytics 📊' },
             { id: 'ask', label: 'Ask AI ✦' },
             { id: 'actions', label: `Action Items (${actionItems.length})` },
             { id: 'raw', label: 'Raw Data' },
@@ -910,7 +993,185 @@ export default function PlayerPage() {
             </div>
           )}
 
-          {/* 4. ASK AI TAB (Interactive Semantic Q&A) */}
+          {/* 4. ANALYTICS TAB */}
+          {activeTab === 'analytics' && (
+            <div className="flex flex-col gap-6">
+              {/* Speaker Talk Time & Balance Header */}
+              <div className="p-5 rounded-2xl bg-surface-container border border-outline-variant/30 flex flex-col gap-4 shadow-lg">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex flex-col">
+                    <span className="font-headline-sm text-headline-sm text-on-surface font-bold">
+                      Speaker Talk-Time & Balance
+                    </span>
+                    <span className="font-body-sm text-body-sm text-on-surface-variant">
+                      Active conversational presence and conversational turn statistics
+                    </span>
+                  </div>
+                  <span className="font-code-sm text-code-sm text-secondary bg-secondary/10 px-2.5 py-1 rounded-full border border-secondary/20 w-fit">
+                    {analyticsData.speakers.length} Speakers Identified
+                  </span>
+                </div>
+
+                {/* Horizontal Segmented Bar */}
+                <div className="w-full h-4 rounded-full bg-surface-container-highest overflow-hidden flex shadow-inner">
+                  {analyticsData.speakers.map((spk) => (
+                    <div
+                      key={spk.name}
+                      style={{ width: `${Math.max(5, spk.percentage)}%` }}
+                      className={`${spk.color.bar} h-full transition-all duration-300 relative group cursor-pointer`}
+                      title={`${spk.name}: ${spk.percentage}% (${formatTime(spk.duration)})`}
+                    />
+                  ))}
+                </div>
+
+                {/* Speaker Metric Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {analyticsData.speakers.map((spk) => (
+                    <div
+                      key={spk.name}
+                      className={`p-4 rounded-xl bg-surface-container-high/60 border ${spk.color.border} flex flex-col gap-2`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span className={`w-3 h-3 rounded-full ${spk.color.bar}`} />
+                          <span className="font-body-md text-body-md text-on-surface font-bold">
+                            {spk.name}
+                          </span>
+                        </div>
+                        <span className={`font-mono font-bold text-sm ${spk.color.text}`}>
+                          {spk.percentage}%
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-outline-variant/15 text-xs">
+                        <div className="flex flex-col">
+                          <span className="text-on-surface-variant">Active Duration</span>
+                          <span className="font-mono text-on-surface font-semibold">{formatTime(spk.duration)}</span>
+                        </div>
+                        <div className="flex flex-col">
+                          <span className="text-on-surface-variant">Pace</span>
+                          <span className="font-mono text-on-surface font-semibold">{spk.wpm} WPM</span>
+                        </div>
+                        <div className="flex flex-col">
+                          <span className="text-on-surface-variant">Words Spoken</span>
+                          <span className="font-mono text-on-surface font-semibold">{spk.wordCount}</span>
+                        </div>
+                        <div className="flex flex-col">
+                          <span className="text-on-surface-variant">Turn Count</span>
+                          <span className="font-mono text-on-surface font-semibold">{spk.turnCount} turns</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Conversational Fluency & Dead Air Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Filler Word Fluency */}
+                <div className="p-5 rounded-2xl bg-surface-container border border-outline-variant/30 flex flex-col gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-purple-500/15 flex items-center justify-center text-purple-400">
+                      <span className="material-symbols-outlined text-[22px]">record_voice_over</span>
+                    </div>
+                    <div className="flex flex-col">
+                      <span className="font-body-md text-body-md text-on-surface font-bold">
+                        Speech Fluency & Fillers
+                      </span>
+                      <span className="font-label-sm text-label-sm text-on-surface-variant">
+                        Detected hesitations (ums, uhs, likes)
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-baseline gap-3 mt-2">
+                    <span className="font-headline-lg text-headline-lg font-black text-on-surface">
+                      {analyticsData.fillersCount}
+                    </span>
+                    <span className="font-body-sm text-body-sm text-on-surface-variant">
+                      total fillers ({analyticsData.fillerRatePerMin}/min)
+                    </span>
+                  </div>
+
+                  <div className="p-3 rounded-lg bg-surface-container-highest/60 border border-outline-variant/15 flex items-center justify-between text-xs">
+                    <span className="text-on-surface-variant">Fluency Rating</span>
+                    <span className="text-secondary font-bold">
+                      {parseFloat(analyticsData.fillerRatePerMin) < 1.5
+                        ? 'Studio Broadcast Quality ✦'
+                        : parseFloat(analyticsData.fillerRatePerMin) < 4.0
+                        ? 'Natural Conversational'
+                        : 'Elevated Hesitation'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Dead Air & Pacing */}
+                <div className="p-5 rounded-2xl bg-surface-container border border-outline-variant/30 flex flex-col gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-sky-500/15 flex items-center justify-center text-sky-400">
+                      <span className="material-symbols-outlined text-[22px]">timer</span>
+                    </div>
+                    <div className="flex flex-col">
+                      <span className="font-body-md text-body-md text-on-surface font-bold">
+                        Silence & Dead Air Pacing
+                      </span>
+                      <span className="font-label-sm text-label-sm text-on-surface-variant">
+                        Gaps exceeding 2.0s silence threshold
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-baseline gap-3 mt-2">
+                    <span className="font-headline-lg text-headline-lg font-black text-on-surface">
+                      {analyticsData.totalDeadAirSec}s
+                    </span>
+                    <span className="font-body-sm text-body-sm text-on-surface-variant">
+                      total silence ({analyticsData.deadAirPct}% of recording)
+                    </span>
+                  </div>
+
+                  <div className="p-3 rounded-lg bg-surface-container-highest/60 border border-outline-variant/15 flex items-center justify-between text-xs">
+                    <span className="text-on-surface-variant">Dead Air Spans</span>
+                    <span className="text-sky-300 font-mono font-bold">
+                      {analyticsData.deadAirSpans} silence segments
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Topic Density & High Frequency Keywords */}
+              <div className="p-5 rounded-2xl bg-surface-container border border-outline-variant/30 flex flex-col gap-3">
+                <span className="font-headline-sm text-headline-sm text-on-surface font-bold">
+                  High-Frequency Conceptual Keywords
+                </span>
+                <span className="font-body-sm text-body-sm text-on-surface-variant">
+                  Key technical nouns and recurring topics extracted across all chapters
+                </span>
+
+                <div className="flex flex-wrap gap-2 pt-2">
+                  {analyticsData.topKeywords.length > 0 ? (
+                    analyticsData.topKeywords.map((k) => (
+                      <span
+                        key={k.word}
+                        className="px-3 py-1 rounded-full bg-surface-container-high border border-outline-variant/30 text-on-surface font-body-sm text-body-sm flex items-center gap-1.5"
+                      >
+                        <span className="font-semibold">{k.word}</span>
+                        <span className="px-1.5 py-0.2 rounded-full bg-primary/20 text-primary font-mono text-[10px]">
+                          ×{k.count}
+                        </span>
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-on-surface-variant text-xs italic">
+                      Keywords will generate automatically as transcript is processed.
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 5. ASK AI TAB (Interactive Semantic Q&A) */}
           {activeTab === 'ask' && (
             <div className="flex flex-col gap-4">
               <div className="p-4 rounded-xl bg-gradient-to-r from-primary-container/20 via-surface-container to-surface-container-high border border-primary/30 flex items-center justify-between">

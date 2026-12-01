@@ -16,7 +16,7 @@ export const DEMO_SESSIONS = {
     cover_art: 'https://lh3.googleusercontent.com/aida-public/AB6AXuD5_dv4dPsWlewrfghDSXEmHUi5ncesHgAoDyszhlpVnUUl_qtpKLIURLiP-ddPLxkkrv9NWwBoJPIkn68iw1LYCmUYqZQnOIjpOLmISYjGfxwGnFvUuFPc_4xuG050U5U7iSHeno86VHjkWMitqrr9pYnL6a2i4PvODaKfcZ1YAx5N3u-9z6lffBHz2lPi3vbvSaXdsOrGgS7vk3jdJL0oJpvhlVirkEQVYTb5jQ',
     summary: 'An architectural breakdown of recursive context memory in LLM-driven autonomous systems. Dr. Thorne details latency penalties of naive context stuffing, while Maya Lin presents hierarchical vector clustering with graph episodic recall for persistent multi-agent workflows.',
     model_version: 'Whisper Large-v3 • DistilBART CNN',
-    sample_rate: '96kHz Studio Master',
+    sample_rate: '16kHz Mono (ASR Normalized)',
     speakers_count: 3,
     speakers: ['Dr. Aris Thorne', 'Maya Lin', 'Audience Q&A'],
     chapters: [
@@ -196,7 +196,7 @@ export const DEMO_SESSIONS = {
     cover_art: 'https://lh3.googleusercontent.com/aida-public/AB6AXuAyHVcUjjbPSXRhhJXafp2hWma0yJxq19h3H3IlCfcdrgOZIObeN03eEUgX6srtljvCLOcWIEF5kXNZJ5zu2QPDoxUnW79XhJm9y7fznt1qlLVGYsl3GQez06aU29rMIzwrq0JlEJ7xOSXi1wzt61vVLzuzBrnHG_FW7wq74JYA0Zl45bjI1_kv7T_WkFJ1Gc5k2QHB3U6N0Pk_xvNoiv7t0badRQUdrC-x3NuB2w',
     summary: 'A deep exploration of linear-time sequence modeling, selective state spaces (Mamba), and why selective SSMs achieve transformer-grade performance with sub-quadratic inference speed on million-token contexts.',
     model_version: 'Whisper Large-v3 • DistilBART CNN',
-    sample_rate: '48kHz Digital Stereo',
+    sample_rate: '16kHz Mono (ASR Normalized)',
     speakers_count: 2,
     speakers: ['Albert Gu', 'Tri Dao'],
     chapters: [
@@ -233,7 +233,7 @@ export const DEMO_SESSIONS = {
     cover_art: 'https://lh3.googleusercontent.com/aida-public/AB6AXuBEBiiuaICUKwh5LcT2ZeZ6eTUkhKEPl6vx4zRQ9-vUQQDO7XSW6EZ8BIACwRRPFKsKCM6mgQJJOblNJkLNVUw9UvOSTxMKuSY24uITsoZ_6awlcGH09EHn62su5-mIvypAjiZ-AHUqisV3gbzkCQEBI4AwxbYq49iJa1jzJFKVh6CfSU4vJo3T61nmDVZkh3109Ky2VD84tuok4YvRHpLRNR7QgAL0cPJvFL5_Sg',
     summary: 'Executive pitch deck walkthrough for AI infrastructure Series A financing. Focus on gross margins, enterprise acoustic pipeline adoption, and customer retention metrics.',
     model_version: 'Whisper Medium • DistilBART CNN',
-    sample_rate: '44.1kHz Broadcast',
+    sample_rate: '16kHz Mono (ASR Normalized)',
     speakers_count: 2,
     speakers: ['Elena Rostova', 'David Vance'],
     chapters: [

@@ -12,7 +12,7 @@ All routes are mounted at /api/v1/export/...
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 
 from app.models.job import get_job
 
@@ -209,6 +209,200 @@ async def export_markdown(job_id: str):
         media_type="text/markdown; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+def _to_html(job: dict) -> str:
+    """Render a clean, styled HTML executive document suitable for saving or Print to PDF."""
+    filename = job.get("filename", "Audio Recording")
+    title = filename.rsplit(".", 1)[0]
+    chapters = job.get("chapters", [])
+    transcript = job.get("transcript", [])
+    upload_time = job.get("upload_time")
+    date_str = upload_time.strftime("%B %d, %Y") if hasattr(upload_time, "strftime") else "Recent"
+    lang = job.get("language") or "en"
+    lang_str = f"Language: {lang.upper()}"
+
+    chapters_html = ""
+    for i, ch in enumerate(chapters, 1):
+        start_m = int(ch.get("start", 0) // 60)
+        start_s = int(ch.get("start", 0) % 60)
+        end_m = int(ch.get("end", 0) // 60)
+        end_s = int(ch.get("end", 0) % 60)
+        ch_title = ch.get("title", f"Chapter {i}")
+        ch_sum = ch.get("summary", "")
+        chapters_html += f"""
+        <div class="chapter-card">
+          <div class="chapter-header">
+            <span class="chapter-num">#{i}</span>
+            <span class="chapter-title">{ch_title}</span>
+            <span class="time-badge">{start_m:02d}:{start_s:02d} – {end_m:02d}:{end_s:02d}</span>
+          </div>
+          <div class="chapter-summary">{ch_sum}</div>
+        </div>
+        """
+
+    transcript_html = ""
+    for seg in transcript:
+        m = int(seg.get("start", 0) // 60)
+        s = int(seg.get("start", 0) % 60)
+        spk = seg.get("speaker") or "Speaker"
+        transcript_html += f"""
+        <div class="transcript-row">
+          <span class="time-tag">[{m:02d}:{s:02d}]</span>
+          <span class="speaker-tag">{spk}:</span>
+          <span class="text-content">{seg.get('text', '')}</span>
+        </div>
+        """
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{title} — EchoTag Executive Summary</title>
+  <style>
+    @page {{ margin: 20mm; }}
+    body {{
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.6;
+      color: #1e293b;
+      background: #f8fafc;
+      padding: 40px;
+      margin: 0;
+    }}
+    .container {{
+      max-width: 860px;
+      margin: 0 auto;
+      background: #ffffff;
+      padding: 48px;
+      border-radius: 12px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.06);
+    }}
+    .brand {{
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #7c3aed;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      margin-bottom: 24px;
+    }}
+    h1 {{
+      font-size: 28px;
+      font-weight: 800;
+      color: #0f172a;
+      margin: 0 0 8px 0;
+    }}
+    .meta-bar {{
+      display: flex;
+      gap: 16px;
+      font-size: 13px;
+      color: #64748b;
+      margin-bottom: 32px;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 16px;
+    }}
+    h2 {{
+      font-size: 20px;
+      font-weight: 700;
+      color: #334155;
+      margin-top: 36px;
+      margin-bottom: 16px;
+      border-bottom: 2px solid #ede9fe;
+      padding-bottom: 8px;
+    }}
+    .chapter-card {{
+      background: #faf5ff;
+      border: 1px solid #e9d5ff;
+      border-radius: 8px;
+      padding: 18px 20px;
+      margin-bottom: 14px;
+    }}
+    .chapter-header {{
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 8px;
+    }}
+    .chapter-num {{
+      font-weight: 800;
+      color: #7c3aed;
+    }}
+    .chapter-title {{
+      font-weight: 700;
+      color: #1e1b4b;
+      font-size: 16px;
+      flex: 1;
+    }}
+    .time-badge {{
+      background: #ddd6fe;
+      color: #5b21b6;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-family: monospace;
+    }}
+    .chapter-summary {{
+      color: #475569;
+      font-size: 14px;
+    }}
+    .transcript-row {{
+      display: flex;
+      gap: 12px;
+      padding: 6px 0;
+      border-bottom: 1px solid #f1f5f9;
+      font-size: 14px;
+    }}
+    .time-tag {{
+      font-family: monospace;
+      color: #94a3b8;
+      font-size: 12px;
+      min-width: 60px;
+    }}
+    .speaker-tag {{
+      font-weight: 700;
+      color: #6b21a8;
+      min-width: 90px;
+    }}
+    .text-content {{
+      color: #334155;
+      flex: 1;
+    }}
+    @media print {{
+      body {{ background: white; padding: 0; }}
+      .container {{ box-shadow: none; padding: 0; max-width: 100%; }}
+      .no-print {{ display: none; }}
+    }}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="brand">EchoTag Audio Intelligence</div>
+    <h1>{title}</h1>
+    <div class="meta-bar">
+      <span>Date: {date_str}</span>
+      <span>{lang_str}</span>
+      <span>Chapters: {len(chapters)}</span>
+    </div>
+
+    <h2>Executive Chapters & Summary</h2>
+    {chapters_html}
+
+    <h2>Dialogue Transcript</h2>
+    {transcript_html}
+  </div>
+</body>
+</html>"""
+
+
+@router.get("/{job_id}/html")
+async def export_html(job_id: str):
+    """Download or view printable executive HTML summary (Print to PDF)."""
+    job = await _get_job_or_404(job_id)
+    content = _to_html(job)
+    return HTMLResponse(content=content)
 
 
 @router.get("/{job_id}/json")

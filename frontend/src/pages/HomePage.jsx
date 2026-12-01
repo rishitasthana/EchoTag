@@ -28,12 +28,12 @@ export default function HomePage() {
     }
   }, [user?.name])
 
-  const greetingPrefix = React.useMemo(() => {
+  const [greetingPrefix] = useState(() => {
     const hour = new Date().getHours()
     if (hour < 12) return 'Good morning'
     if (hour < 18) return 'Good afternoon'
     return 'Good evening'
-  }, [])
+  })
 
   const saveUserName = () => {
     const trimmed = nameInput.trim() || 'Alex'
@@ -167,6 +167,8 @@ export default function HomePage() {
       status: job.status,
       error: job.error,
       failedStage: job.failed_stage,
+      language: job.language,
+      languageProbability: job.language_probability,
       isDemo: false,
     }
   })
@@ -548,6 +550,13 @@ export default function HomePage() {
                               <span className="w-1.5 h-1.5 rounded-full bg-secondary" />
                               Processed • {item.chaptersCount === 1 ? '1 chapter' : `${item.chaptersCount} chapters`}
                             </span>
+                            {item.language && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-300 border border-purple-500/25 font-label-sm text-[10px]">
+                                <span className="material-symbols-outlined text-[11px]">translate</span>
+                                {item.language.toUpperCase()}
+                                {item.languageProbability ? ` • ${Math.round(item.languageProbability * 100)}%` : ''}
+                              </span>
+                            )}
                             {item.actionsCount > 0 && (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary font-label-sm text-[10px]">
                                 <span className="material-symbols-outlined text-[11px]">task_alt</span>
