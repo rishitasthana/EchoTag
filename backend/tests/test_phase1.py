@@ -91,12 +91,22 @@ def test_update_profile_name():
 
 
 def test_update_job_progress():
-    """PUT /api/v1/jobs/{id}/progress saves playback position."""
+    """PUT /api/v1/jobs/{id}/progress saves playback position (requires owner auth)."""
     async def _test():
-        job_id = await create_job(filename="progress_test.mp3")
+        unique_email = f"progress_{uuid.uuid4().hex[:8]}@echotag.ai"
+        user = await create_user(
+            email=unique_email,
+            password_hash=hash_password("TestPassword123!"),
+            name="Progress Tester",
+        )
+        token = create_access_token({"sub": user["user_id"], "email": unique_email})
+        headers = {"Authorization": f"Bearer {token}"}
+        job_id = await create_job(filename="progress_test.mp3", user_id=user["user_id"])
         try:
+            assert client.put(f"/api/v1/jobs/{job_id}/progress", json={"position": 10.0}).status_code == 401
             res = client.put(
                 f"/api/v1/jobs/{job_id}/progress",
+                headers=headers,
                 json={"position": 128.45},
             )
             assert res.status_code == 200

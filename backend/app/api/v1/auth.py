@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 
 from app.api.v1.schemas import (
     AuthResponse,
@@ -21,49 +21,125 @@ from app.api.v1.schemas import (
     UpdateProfileRequest,
     UserResponse,
 )
+from app.core.config import settings
+from app.core.rate_limit import check_rate_limit
 from app.core.security import (
     create_access_token,
     decode_access_token,
     hash_password,
     verify_password,
 )
+from app.models.api_key import authenticate_api_key
+from app.models.job import get_job
 from app.models.user import (
     create_user,
     get_user_by_email,
     get_user_by_id,
     update_user_profile,
 )
+from app.services.demo_seed import ensure_demo_recording
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 bearer_scheme = HTTPBearer(auto_error=False)
+api_key_scheme = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),  # noqa: B008
+    api_key: str | None = Depends(api_key_scheme),
 ) -> dict | None:
-    """Dependency: Extract and validate user from Bearer token."""
-    if not credentials:
-        return None
-    token = credentials.credentials
-    payload = decode_access_token(token)
-    if not payload or "sub" not in payload:
-        return None
-    user = await get_user_by_id(payload["sub"])
-    return user
+    """Dependency: Extract and validate user from Bearer JWT or `X-API-Key` header."""
+    if credentials:
+        token = credentials.credentials
+        payload = decode_access_token(token)
+        if payload and "sub" in payload:
+            user = await get_user_by_id(payload["sub"])
+            if user:
+                return user
+    if api_key:
+        return await authenticate_api_key(api_key)
+    return None
 
 
 async def require_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),  # noqa: B008
+    api_key: str | None = Depends(api_key_scheme),
 ) -> dict:
-    """Dependency: Require an authenticated user."""
-    user = await get_current_user(credentials)
+    """Dependency: Require an authenticated user (JWT or `X-API-Key` with valid scope)."""
+    user = await get_current_user(credentials, api_key)
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication token is missing, invalid, or expired.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    scopes = user.get("_api_key_scopes")
+    if isinstance(scopes, list):
+        required_scope = "read" if request.method.upper() in ("GET", "HEAD", "OPTIONS") else "write"
+        if required_scope not in scopes:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"API key lacks required '{required_scope}' scope.",
+            )
     return user
+
+
+async def require_job_owner(job_id: str, current_user: dict) -> dict:
+    """Fetch job or raise 404, and enforce strict per-user ownership (403)."""
+    job = await get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
+    if job.get("user_id") != current_user.get("user_id"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden: You do not own this recording.")
+    return job
+
+
+async def resolve_authorized_job(
+    job_id: str,
+    *,
+    allow_share_token: bool = True,
+    require_scope: str = "read",
+    token: str | None = None,
+    share_token: str | None = None,
+    credentials: HTTPAuthorizationCredentials | None = None,
+    api_key: str | None = None,
+) -> dict:
+    """Resolve and authorize a job via Bearer JWT, `X-API-Key`, `?token=`, or valid `?share_token=`."""
+    job = await get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
+
+    if allow_share_token and share_token and job.get("share_token") and share_token == job.get("share_token"):
+        return job
+
+    user: dict | None = None
+    if api_key:
+        user = await authenticate_api_key(api_key)
+    else:
+        raw_token = credentials.credentials if credentials else token
+        if raw_token:
+            payload = decode_access_token(raw_token)
+            if payload and "sub" in payload:
+                user = await get_user_by_id(payload["sub"])
+
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication token is missing, invalid, or expired.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    scopes = user.get("_api_key_scopes")
+    if isinstance(scopes, list) and require_scope not in scopes:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"API key lacks required '{require_scope}' scope.",
+        )
+
+    if job.get("user_id") != user.get("user_id"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden: You do not own this recording.")
+    return job
 
 
 @router.post("/signup", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
@@ -103,9 +179,14 @@ async def signup(payload: SignUpRequest) -> AuthResponse:
     )
 
 
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client and request.client.host else "unknown"
+
+
 @router.post("/login", response_model=AuthResponse)
-async def login(payload: LoginRequest) -> AuthResponse:
+async def login(payload: LoginRequest, request: Request) -> AuthResponse:
     """Authenticate with email and password."""
+    check_rate_limit(f"auth_login:{_client_ip(request)}", settings.AUTH_RATE_LIMIT_PER_MIN)
     email = payload.email.strip().lower()
     user = await get_user_by_email(email)
 
@@ -149,8 +230,9 @@ async def update_me(
 
 
 @router.post("/demo", response_model=AuthResponse)
-async def login_demo() -> AuthResponse:
-    """1-Click Evaluator Demo Sign-In."""
+async def login_demo(request: Request) -> AuthResponse:
+    """1-Click Evaluator Demo Sign-In with guaranteed seeded recording."""
+    check_rate_limit(f"auth_demo:{_client_ip(request)}", settings.AUTH_RATE_LIMIT_PER_MIN)
     demo_email = "alex.asthana@echotag.ai"
     user = await get_user_by_email(demo_email)
     if not user:
@@ -163,6 +245,8 @@ async def login_demo() -> AuthResponse:
         )
     else:
         user = {k: v for k, v in user.items() if k != "password_hash"}
+
+    await ensure_demo_recording(user["user_id"])
 
     token = create_access_token({"sub": user["user_id"], "email": user["email"]})
     return AuthResponse(

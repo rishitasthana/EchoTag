@@ -49,6 +49,16 @@ def _new_job_doc(
         "tags": [],
         "action_items": [],
         "share_token": None,
+        "study_guide": {},
+        "lens": (options or {}).get("output_lens") or "overview",
+        "suggested_lens": "overview",
+        "lens_outputs": {},
+        "vocabulary_used": [],
+        "summary_variants": {},
+        "density_series": {},
+        "diarization_mode": "speaker_turns",
+        "diarization_notice": None,
+        "sentiment_timeline": {},
     }
 
 
@@ -102,9 +112,14 @@ async def update_job_status(
 
 
 async def update_job_speakers(job_id: str, old_speaker: str, new_speaker: str) -> bool:
-    """Rename a speaker across all segments in the job transcript and update speaker_map."""
+    """Rename a speaker across all segments in the job transcript, update speaker_map, and refresh sentiment."""
+    from pipeline.sentiment import analyze_sentiment_timeline
+
     db = get_database()
-    job = await db[COLLECTION].find_one({"job_id": job_id}, {"_id": 0, "transcript": 1, "speaker_map": 1})
+    job = await db[COLLECTION].find_one(
+        {"job_id": job_id},
+        {"_id": 0, "transcript": 1, "speaker_map": 1, "duration": 1},
+    )
     if not job:
         return False
     transcript = job.get("transcript", [])
@@ -112,28 +127,60 @@ async def update_job_speakers(job_id: str, old_speaker: str, new_speaker: str) -
     speaker_map[old_speaker] = new_speaker
 
     updated_transcript = []
+    unique_speakers: list[str] = []
     for seg in transcript:
         s = dict(seg)
         if s.get("speaker") == old_speaker:
             s["speaker"] = new_speaker
+        spk = s.get("speaker")
+        if spk and spk not in unique_speakers:
+            unique_speakers.append(spk)
         updated_transcript.append(s)
+
+    refreshed_sentiment = analyze_sentiment_timeline(
+        updated_transcript,
+        duration=float(job.get("duration") or 0.0),
+    )
 
     await db[COLLECTION].update_one(
         {"job_id": job_id},
-        {"$set": {"transcript": updated_transcript, "speaker_map": speaker_map}},
+        {
+            "$set": {
+                "transcript": updated_transcript,
+                "speaker_map": speaker_map,
+                "speakers": unique_speakers,
+                "speakers_count": len(unique_speakers),
+                "sentiment_timeline": refreshed_sentiment,
+            }
+        },
     )
     return True
 
 
-async def find_job_by_hash(file_hash: str) -> dict[str, Any] | None:
-    """Find an existing job by its SHA-256 audio hash."""
+async def find_job_by_hash(file_hash: str, user_id: str | None = None) -> dict[str, Any] | None:
+    """Find an existing non-failed job by its SHA-256 audio hash, scoped to user_id when given."""
     if not file_hash:
         return None
     db = get_database()
-    return await db[COLLECTION].find_one(
-        {"file_hash": file_hash, "status": {"$in": ["done", "queued", "transcribing", "segmenting", "summarizing"]}},
-        {"_id": 0},
-    )
+    query: dict[str, Any] = {
+        "file_hash": file_hash,
+        "status": {
+            "$in": [
+                "done",
+                "queued",
+                "transcribing",
+                "speaker_tagging",
+                "segmenting",
+                "summarizing",
+                "audio_analysis",
+                "highlight_generation",
+                "lens_generation",
+            ]
+        },
+    }
+    if user_id:
+        query["user_id"] = user_id
+    return await db[COLLECTION].find_one(query, {"_id": 0})
 
 
 async def update_job_transcript(job_id: str, transcript: list[dict]) -> None:
@@ -152,6 +199,16 @@ async def update_job_results(
     tags: list[str] | None = None,
     action_items: list[dict] | None = None,
     title: str | None = None,
+    study_guide: dict | None = None,
+    summary: str | None = None,
+    lens: str | None = None,
+    suggested_lens: str | None = None,
+    lens_outputs: dict | None = None,
+    vocabulary_used: list[str] | None = None,
+    density_series: dict | None = None,
+    diarization_mode: str | None = None,
+    diarization_notice: str | None = None,
+    sentiment_timeline: dict | None = None,
 ) -> None:
     db = get_database()
     update_data: dict[str, Any] = {
@@ -165,10 +222,95 @@ async def update_job_results(
         update_data["action_items"] = action_items
     if title is not None:
         update_data["title"] = title
+    if study_guide is not None:
+        update_data["study_guide"] = study_guide
+    if summary is not None:
+        update_data["summary"] = summary
+    if lens is not None:
+        update_data["lens"] = lens
+    if suggested_lens is not None:
+        update_data["suggested_lens"] = suggested_lens
+    if lens_outputs is not None:
+        update_data["lens_outputs"] = lens_outputs
+    if vocabulary_used is not None:
+        update_data["vocabulary_used"] = vocabulary_used
+    if density_series is not None:
+        update_data["density_series"] = density_series
+    if diarization_mode is not None:
+        update_data["diarization_mode"] = diarization_mode
+    if diarization_notice is not None:
+        update_data["diarization_notice"] = diarization_notice
+    if sentiment_timeline is not None:
+        update_data["sentiment_timeline"] = sentiment_timeline
 
     await db[COLLECTION].update_one(
         {"job_id": job_id},
         {"$set": update_data},
+    )
+
+
+async def update_job_summary_variant(
+    job_id: str,
+    cache_key: str,
+    variant: dict[str, Any],
+) -> None:
+    """Cache a generated `(length, lang)` summary variant on the job document."""
+    db = get_database()
+    await db[COLLECTION].update_one(
+        {"job_id": job_id},
+        {"$set": {f"summary_variants.{cache_key}": variant}},
+    )
+
+
+async def update_job_study_guide(job_id: str, study_guide: dict) -> None:
+    """Persist regenerated AI study guide onto job document."""
+    db = get_database()
+    await db[COLLECTION].update_one(
+        {"job_id": job_id},
+        {"$set": {"study_guide": study_guide}},
+    )
+
+
+async def update_job_lens(job_id: str, lens: str) -> None:
+    """Persist the active viewing lens on the job document."""
+    db = get_database()
+    await db[COLLECTION].update_one(
+        {"job_id": job_id},
+        {"$set": {"lens": lens}},
+    )
+
+
+async def update_job_lens_output(
+    job_id: str,
+    lens: str,
+    envelope: dict[str, Any],
+    sync_study_guide: bool = False,
+) -> None:
+    """Persist generated output for a specific lens (`overview|study|meeting|podcast`)."""
+    db = get_database()
+    update_fields: dict[str, Any] = {f"lens_outputs.{lens}": envelope}
+    if sync_study_guide and lens == "study":
+        update_fields["study_guide"] = envelope.get("items") or {}
+    await db[COLLECTION].update_one(
+        {"job_id": job_id},
+        {"$set": update_fields},
+    )
+
+
+async def update_job_chapters_and_lenses(
+    job_id: str,
+    chapters: list[dict[str, Any]],
+    lens_outputs: dict[str, Any],
+    density_series: dict[str, Any] | None = None,
+) -> None:
+    """Persist edited chapters and stale flags on dependent lens outputs."""
+    db = get_database()
+    update: dict[str, Any] = {"chapters": chapters, "lens_outputs": lens_outputs}
+    if density_series is not None:
+        update["density_series"] = density_series
+    await db[COLLECTION].update_one(
+        {"job_id": job_id},
+        {"$set": update},
     )
 
 
@@ -275,6 +417,11 @@ async def list_jobs(user_id: str | None = None, skip: int = 0, limit: int = 50) 
         "job_id": 1,
         "filename": 1,
         "title": 1,
+        "subtitle": 1,
+        "category": 1,
+        "summary": 1,
+        "cover_art": 1,
+        "duration": 1,
         "upload_time": 1,
         "status": 1,
         "error": 1,
@@ -288,6 +435,8 @@ async def list_jobs(user_id: str | None = None, skip: int = 0, limit: int = 50) 
         "playback_position": 1,
         "tags": 1,
         "action_items": 1,
+        "lens": 1,
+        "suggested_lens": 1,
     }
     cursor = db[COLLECTION].find(
         query, projection
@@ -298,11 +447,12 @@ async def list_jobs(user_id: str | None = None, skip: int = 0, limit: int = 50) 
     for j in raw_jobs:
         chapters = j.get("chapters") or []
         transcript = j.get("transcript") or []
-        duration = 0.0
-        if transcript:
-            duration = max(t.get("end", 0.0) for t in transcript)
-        elif chapters:
-            duration = max(c.get("end", 0.0) for c in chapters)
+        duration = float(j.get("duration") or 0.0)
+        if not duration:
+            if transcript:
+                duration = max(t.get("end", 0.0) for t in transcript)
+            elif chapters:
+                duration = max(c.get("end", 0.0) for c in chapters)
 
         # Prioritize persisted title, then first chapter title, then clean filename
         title = j.get("title")
@@ -318,11 +468,18 @@ async def list_jobs(user_id: str | None = None, skip: int = 0, limit: int = 50) 
 
         stored_actions = j.get("action_items") or []
         actions_count = len(stored_actions) if stored_actions else sum(1 for c in chapters if c.get("summary"))
+        raw_fn = (j.get("filename") or "").lower()
+        is_video = raw_fn.endswith((".mp4", ".mov", ".mkv", ".webm", ".avi"))
 
         enriched.append({
             "job_id": j["job_id"],
             "filename": j.get("filename", ""),
             "title": title,
+            "subtitle": j.get("subtitle"),
+            "category": j.get("category"),
+            "summary": j.get("summary"),
+            "cover_art": j.get("cover_art"),
+            "media_type": "video" if is_video else "audio",
             "upload_time": j.get("upload_time"),
             "status": j.get("status", "queued"),
             "error": j.get("error"),
@@ -337,6 +494,8 @@ async def list_jobs(user_id: str | None = None, skip: int = 0, limit: int = 50) 
             "playback_position": round(float(j.get("playback_position") or 0.0), 1),
             "tags": j.get("tags") or [],
             "action_items": stored_actions,
+            "lens": j.get("lens") or "overview",
+            "suggested_lens": j.get("suggested_lens") or "overview",
         })
 
     return enriched
