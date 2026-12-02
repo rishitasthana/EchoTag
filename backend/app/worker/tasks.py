@@ -26,8 +26,16 @@ from pathlib import Path
 # `import pipeline.*` works regardless of the cwd Celery is launched from.
 # Uses __file__ (absolute) so this is immune to CWD changes.
 _backend_root = Path(__file__).resolve().parents[2]  # .../backend/
-if str(_backend_root) not in sys.path:
-    sys.path.insert(0, str(_backend_root))
+
+
+def _ensure_backend_on_path() -> None:
+    """Restore backend root to sys.path (immune to Celery cwd_in_path() cleanup)."""
+    root_str = str(_backend_root)
+    if root_str not in sys.path:
+        sys.path.insert(0, root_str)
+
+
+_ensure_backend_on_path()
 
 # Absolute uploads root — avoids CWD-relative Path("uploads") ambiguity.
 _uploads_root = _backend_root / "uploads"
@@ -61,6 +69,7 @@ def process_audio_task(self, job_id: str) -> dict:
     Args:
         job_id: UUID string identifying the job document in MongoDB.
     """
+    _ensure_backend_on_path()
     from app.models.job import (
         get_job,
         update_highlight_path,
@@ -92,14 +101,29 @@ def process_audio_task(self, job_id: str) -> dict:
         # ── Stage 1: Transcription ─────────────────────────────────────────────
         current_stage = "transcription"
         from pipeline.transcription import transcribe
+
+        from app.models.vocabulary import list_vocabulary_terms
+
         options = job.get("options") or {}
         model_size = options.get("whisper_model") or "small"
         task = options.get("task", "transcribe")
-        # transcribe() returns TranscriptionResult with segments, words, language, language_probability
-        tr_res = transcribe(normalized_path, model_size=model_size, task=task)
+
+        user_id = job.get("user_id")
+        saved_vocab = _run_async(list_vocabulary_terms(user_id)) if user_id else []
+        extra_terms = options.get("custom_terms") or []
+        combined_terms = [t.get("term", "") for t in saved_vocab] + [str(t) for t in extra_terms]
+
+        # transcribe() returns TranscriptionResult with segments, words, language, language_probability, vocabulary_used
+        tr_res = transcribe(
+            normalized_path,
+            model_size=model_size,
+            task=task,
+            custom_terms=combined_terms or None,
+        )
         segments, words = tr_res.segments, tr_res.words
         detected_lang = getattr(tr_res, "language", "en")
         detected_prob = getattr(tr_res, "language_probability", 1.0)
+        vocabulary_used = list(getattr(tr_res, "vocabulary_used", []) or [])
         _run_async(update_job_language(job_id, detected_lang, detected_prob))
 
         # ── Stage 1b: Sentence Splitting & Speaker Turn Detection ──────────────
@@ -108,9 +132,16 @@ def process_audio_task(self, job_id: str) -> dict:
         sentences = split_into_sentences(segments)
 
         enable_speakers = options.get("enable_diarization", True) and options.get("enable_speaker_turns", True)
+        use_neural = bool(options.get("enable_neural_diarization", False))
+        diarization_meta = {"mode": "speaker_turns", "label": "Speaker turns", "notice": None}
         if enable_speakers:
-            from pipeline.speaker_tagger import tag_speakers
-            sentences = tag_speakers(sentences)
+            from pipeline.speaker_tagger import diarize_speakers
+
+            sentences, diarization_meta = diarize_speakers(
+                sentences,
+                audio_path=normalized_path,
+                use_pyannote=use_neural,
+            )
         else:
             for s in sentences:
                 s["speaker"] = "Speaker 1"
@@ -146,6 +177,8 @@ def process_audio_task(self, job_id: str) -> dict:
 
         action_items: list[dict] = []
         for i, ch in enumerate(chapters):
+            if not ch.get("chapter_id"):
+                ch["chapter_id"] = f"ch-{i}"
             result = summarize(ch.get("text", ""))
             ch["title"] = result["title"]
             ch["summary"] = result["summary"]
@@ -180,7 +213,69 @@ def process_audio_task(self, job_id: str) -> dict:
         if highlight_filename:
             _run_async(update_highlight_path(job_id, highlight_filename))
 
-        # ── Stage 5b: Persist All Results ─────────────────────────────────────
+        # ── Stage 5b: Chapter Thumbnails, Density, Entities, Embeddings & Lens ─
+        current_stage = "lens_generation"
+        from pipeline.density import compute_density_series
+        from pipeline.embeddings import compute_embeddings
+        from pipeline.entities import extract_chapter_entities
+        from pipeline.lens_heuristic import (
+            build_overview_lens,
+            generate_lens_output,
+            infer_suggested_lens,
+        )
+        from pipeline.sentiment import analyze_sentiment_timeline
+        from pipeline.thumbnails import generate_chapter_thumbnails
+
+        chapters = generate_chapter_thumbnails(
+            job_id,
+            chapters,
+            original_filename=job.get("filename"),
+            original_rel_path=job.get("original_path"),
+        )
+        chapters, _entity_engine = extract_chapter_entities(chapters, sentences)
+        density_series = compute_density_series(chapters, sentences)
+        sentiment_timeline = analyze_sentiment_timeline(
+            sentences,
+            duration=float(sentences[-1]["end"]) if sentences else 0.0,
+        )
+        try:
+            sentences_with_emb, chapters_with_emb = compute_embeddings(sentences, chapters)
+            sentences = sentences_with_emb
+            chapters = chapters_with_emb
+            _run_async(update_job_transcript(job_id, sentences))
+        except Exception as emb_exc:  # noqa: BLE001
+            print(f"[tasks] Embeddings generation skipped ({emb_exc})")
+
+        total_dur = float(sentences[-1]["end"]) if sentences else 0.0
+        suggested_lens = infer_suggested_lens(sentences, chapters, duration=total_dur)
+        requested_lens = options.get("output_lens")
+        active_lens = requested_lens if requested_lens in ("overview", "study", "meeting", "podcast") else "overview"
+
+        synthetic_job = {
+            "job_id": job_id,
+            "filename": job.get("filename", ""),
+            "title": job.get("title"),
+            "language": detected_lang,
+            "chapters": chapters,
+            "transcript": sentences,
+            "tags": tags,
+            "action_items": action_items,
+            "duration": total_dur,
+        }
+        overview_env = build_overview_lens(synthetic_job)
+        lens_outputs: dict[str, dict] = {"overview": overview_env}
+        study_guide: dict = {}
+
+        if active_lens != "overview" or options.get("generate_lens_now"):
+            gen_lens = active_lens if active_lens != "overview" else suggested_lens
+            if gen_lens != "overview":
+                gen_env = generate_lens_output(synthetic_job, gen_lens)
+                lens_outputs[gen_lens] = gen_env
+                if gen_lens == "study":
+                    study_guide = gen_env.get("items") or {}
+
+        exec_summary = (overview_env.get("items") or {}).get("summary")
+
         current_stage = "persistence"
         _run_async(update_job_results(
             job_id,
@@ -189,8 +284,58 @@ def process_audio_task(self, job_id: str) -> dict:
             dead_air_timestamps=dead_air_timestamps,
             tags=tags,
             action_items=action_items,
+            study_guide=study_guide,
+            summary=exec_summary,
+            lens=active_lens,
+            suggested_lens=suggested_lens,
+            lens_outputs=lens_outputs,
+            vocabulary_used=vocabulary_used,
+            density_series=density_series,
+            diarization_mode=diarization_meta.get("mode", "speaker_turns"),
+            diarization_notice=diarization_meta.get("notice"),
+            sentiment_timeline=sentiment_timeline,
         ))
         _run_async(update_job_status(job_id, "done"))
+
+        user_id = job.get("user_id")
+        if user_id:
+            try:
+                from app.services.webhooks import queue_or_deliver_job_webhooks
+
+                _run_async(
+                    queue_or_deliver_job_webhooks(
+                        user_id,
+                        "job.completed",
+                        job_id,
+                        {
+                            "job_id": job_id,
+                            "status": "done",
+                            "filename": job.get("filename", ""),
+                            "title": job.get("title") or job.get("filename", ""),
+                            "lens": active_lens,
+                            "chapters_count": len(chapters),
+                            "duration": total_dur,
+                        },
+                        use_celery=True,
+                    )
+                )
+            except Exception as hook_exc:  # noqa: BLE001
+                print(f"[tasks] Webhook dispatch warning for {job_id}: {hook_exc}")
+
+            try:
+                from app.models.integration import get_user_integration_settings
+                from app.services.integrations import (
+                    send_job_email_digest,
+                    send_job_to_slack,
+                )
+
+                cfg = _run_async(get_user_integration_settings(user_id, include_secrets=True))
+                if cfg.get("email_enabled") and cfg.get("email_to") and cfg.get("smtp_configured"):
+                    _run_async(send_job_email_digest(user_id, synthetic_job))
+                if cfg.get("slack_enabled") and cfg.get("slack_webhook_url"):
+                    _run_async(send_job_to_slack(user_id, synthetic_job))
+            except Exception as int_exc:  # noqa: BLE001
+                print(f"[tasks] Integration notification warning for {job_id}: {int_exc}")
 
         print(f"[tasks] Job {job_id} completed successfully.")
         return {"job_id": job_id, "status": "done"}
@@ -202,8 +347,91 @@ def process_audio_task(self, job_id: str) -> dict:
         print(f"[tasks] Job {job_id} FAILED at stage '{current_stage}': {error_msg}")
         _run_async(update_job_status(job_id, "failed", error=error_msg, failed_stage=current_stage))
 
+        try:
+            from app.models.job import get_job as _get_job_for_hook
+            from app.services.webhooks import queue_or_deliver_job_webhooks
+
+            failed_job = _run_async(_get_job_for_hook(job_id))
+            if failed_job and failed_job.get("user_id"):
+                _run_async(
+                    queue_or_deliver_job_webhooks(
+                        failed_job["user_id"],
+                        "job.failed",
+                        job_id,
+                        {
+                            "job_id": job_id,
+                            "status": "failed",
+                            "failed_stage": current_stage,
+                            "error": error_msg,
+                        },
+                        use_celery=True,
+                    )
+                )
+        except Exception as hook_exc:  # noqa: BLE001
+            print(f"[tasks] Failure webhook dispatch skipped for {job_id}: {hook_exc}")
+
         # Retry on transient errors (connection issues, timeouts)
         if isinstance(exc, (ConnectionError, TimeoutError, OSError)):
             raise self.retry(exc=exc)
 
         raise  # Re-raise so Celery records the task as FAILURE
+
+
+@celery_app.task(
+    name="echotag.deliver_webhook",
+    bind=True,
+    max_retries=3,
+)
+def deliver_webhook_task(
+    self,
+    webhook_id: str,
+    event: str,
+    payload_data: dict,
+    job_id: str = "",
+    delivery_id: str | None = None,
+) -> dict:
+    """Deliver a signed webhook with Celery exponential backoff retries (5s, 10s, 20s)."""
+    _ensure_backend_on_path()
+    from app.models.webhook import get_webhook
+    from app.services.webhooks import deliver_single_webhook
+
+    hook = _run_async(get_webhook(webhook_id, include_secret=True))
+    if not hook or not hook.get("active", True):
+        return {"status": "skipped", "reason": "webhook inactive or deleted"}
+
+    attempt = int(getattr(self.request, "retries", 0)) + 1
+    res = _run_async(
+        deliver_single_webhook(
+            hook,
+            event,
+            payload_data,
+            job_id=job_id,
+            attempt=attempt,
+            delivery_id=delivery_id,
+        )
+    )
+    if res.get("status") != "delivered" and attempt <= 3:
+        countdown = 5 * (2 ** (attempt - 1))
+        raise self.retry(
+            exc=RuntimeError(res.get("error") or "Webhook delivery failed"),
+            countdown=countdown,
+        )
+    return res
+
+
+@celery_app.task(name="echotag.poll_rss_subscriptions")
+def poll_rss_subscriptions_task() -> dict:
+    """Celery Beat periodic RSS subscription checker."""
+    _ensure_backend_on_path()
+    from app.services.rss_feeds import poll_all_rss_subscriptions
+
+    return _run_async(poll_all_rss_subscriptions())
+
+
+@celery_app.task(name="echotag.poll_watch_dir")
+def poll_watch_dir_task() -> dict:
+    """Celery Beat optional folder ingestion poller (no-op unless WATCH_DIR is configured)."""
+    _ensure_backend_on_path()
+    from app.services.rss_feeds import poll_watch_directory
+
+    return _run_async(poll_watch_directory())

@@ -52,6 +52,7 @@ COPY --from=frontend-build /app/frontend/dist ./static
 RUN mkdir -p uploads
 
 # Environment defaults (override at runtime)
+ENV PYTHONPATH=/app
 ENV MONGO_URI=mongodb://mongodb:27017
 ENV REDIS_URL=redis://redis:6379/0
 ENV WHISPER_DEVICE=cpu
