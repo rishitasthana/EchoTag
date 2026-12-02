@@ -1,35 +1,21 @@
 version: "3.9"
 
-# EchoTag local development services.
-# Starts Redis (port 6380) and MongoDB (port 27018) with dedicated
-# container names so they don't conflict with other projects.
+# EchoTag — Full-Stack Multi-Container Orchestration.
+# Starts MongoDB, Redis, FastAPI Backend API, Celery Worker, and React Frontend with a single command.
 #
 # Usage:
-#   docker-compose up -d
-#   # Then in separate terminals:
-#   cd backend && uvicorn app.main:app --reload
-#   cd backend && celery -A app.worker.celery_app worker --pool=solo --loglevel=info
+#   docker compose up --build -d
+#
+# Access:
+#   Frontend Web App:  http://localhost:3000 (or http://localhost:5173 for local dev)
+#   Backend REST API:  http://localhost:8000/docs
 
 services:
-  redis:
-    image: redis:7-alpine
-    container_name: echotag_redis
-    ports:
-      - "6380:6379"
-    volumes:
-      - echotag_redis_data:/data
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-
   mongodb:
     image: mongo:7
     container_name: echotag_mongo
     ports:
-      - "27018:27017"
+      - "27017:27017"
     volumes:
       - echotag_mongo_data:/data/db
     restart: unless-stopped
@@ -39,6 +25,78 @@ services:
       timeout: 3s
       retries: 5
 
+  redis:
+    image: redis:7-alpine
+    container_name: echotag_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - echotag_redis_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: echotag_api
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "8000:8000"
+    environment:
+      - MONGO_URI=mongodb://mongodb:27017
+      - REDIS_URL=redis://redis:6379/0
+      - UPLOAD_DIR=/app/uploads
+      - WHISPER_MODEL_SIZE=small
+      - WHISPER_DEVICE=cpu
+      - WHISPER_COMPUTE_TYPE=int8
+    volumes:
+      - echotag_uploads:/app/uploads
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: echotag_worker
+    command: ["celery", "-A", "app.worker.celery_app", "worker", "--pool=solo", "--loglevel=info"]
+    environment:
+      - MONGO_URI=mongodb://mongodb:27017
+      - REDIS_URL=redis://redis:6379/0
+      - UPLOAD_DIR=/app/uploads
+      - WHISPER_MODEL_SIZE=small
+      - WHISPER_DEVICE=cpu
+      - WHISPER_COMPUTE_TYPE=int8
+    volumes:
+      - echotag_uploads:/app/uploads
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: echotag_frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
 volumes:
-  echotag_redis_data:
   echotag_mongo_data:
+  echotag_redis_data:
+  echotag_uploads:
