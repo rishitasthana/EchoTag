@@ -373,6 +373,15 @@ async def get_job_by_share_token(token: str) -> dict[str, Any] | None:
     return await db[COLLECTION].find_one({"share_token": token}, {"_id": 0})
 
 
+async def revoke_share_token(job_id: str) -> None:
+    """Revoke the public share token on a job so previously shared URLs return 404."""
+    db = get_database()
+    await db[COLLECTION].update_one(
+        {"job_id": job_id},
+        {"$set": {"share_token": None}},
+    )
+
+
 async def update_highlight_path(job_id: str, path: str) -> None:
     db = get_database()
     await db[COLLECTION].update_one(

@@ -164,6 +164,7 @@ from app.models.job import (
     get_job,
     get_job_by_share_token,
     list_jobs,
+    revoke_share_token,
     update_job_action_item,
     update_job_chapters_and_lenses,
     update_job_lens,
@@ -1015,6 +1016,17 @@ async def share_job(
         "share_token": token,
         "share_url": f"/shared/{token}",
     }
+
+
+@router.delete("/jobs/{job_id}/share")
+async def revoke_job_share(
+    job_id: str,
+    current_user: dict = Depends(require_current_user),  # noqa: B008
+):
+    """Revoke the active public share token for an owned job."""
+    await require_job_owner(job_id, current_user)
+    await revoke_share_token(job_id)
+    return {"status": "ok", "message": "Share link revoked."}
 
 
 @router.post("/jobs/{job_id}/lens/{lens}/generate", response_model=LensEnvelopeResponse)
