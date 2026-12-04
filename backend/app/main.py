@@ -3,12 +3,29 @@ EchoTag — FastAPI application entry point.
 """
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.v1.routes import live_capture_websocket
 from app.api.v1.routes import router as v1_router
 from app.core.config import settings
 from app.core.database import close_database, get_database
+
+
+async def recover_stuck_jobs() -> int:
+    """Mark any jobs left in processing states across server restarts as failed so Retry works."""
+    db = get_database()
+    result = await db["jobs"].update_many(
+        {"status": {"$in": ["processing", "queued", "transcribing", "segmenting", "summarizing"]}},
+        {
+            "$set": {
+                "status": "failed",
+                "failed_stage": "startup_recovery",
+                "error": "Processing interrupted by server restart. Click Retry to reprocess.",
+            }
+        },
+    )
+    return int(result.modified_count)
 
 
 @asynccontextmanager
@@ -17,6 +34,9 @@ async def lifespan(app: FastAPI):
     # Trigger a lightweight ping to confirm MongoDB is reachable.
     db = get_database()
     await db.command("ping")
+    recovered = await recover_stuck_jobs()
+    if recovered:
+        print(f"[main] Marked {recovered} interrupted processing job(s) as failed for Retry.")
     print("[main] MongoDB connection verified.")
     yield
     # ── Shutdown ──────────────────────────────────────────────────────────────
@@ -39,7 +59,31 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Attach defensive security headers to every HTTP response."""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: data:; "
+        "connect-src 'self' ws: wss:; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; "
+        "font-src 'self' data: https://fonts.gstatic.com; frame-ancestors 'self'",
+    )
+    return response
+
+
 app.include_router(v1_router, prefix="/api/v1")
+
+
+@app.websocket("/ws/live")
+async def root_live_ws(websocket: WebSocket):
+    """Direct `/ws/live` WebSocket alias delegating to `/api/v1/ws/live`."""
+    await live_capture_websocket(websocket)
 
 
 @app.get("/health")
