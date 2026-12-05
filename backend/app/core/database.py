@@ -20,7 +20,11 @@ def get_client() -> AsyncIOMotorClient:
         loop_id = 0
 
     if loop_id not in _clients:
-        _clients[loop_id] = AsyncIOMotorClient(settings.MONGO_URI)
+        _clients[loop_id] = AsyncIOMotorClient(
+            settings.MONGO_URI,
+            serverSelectionTimeoutMS=2500,
+            connectTimeoutMS=2500,
+        )
     return _clients[loop_id]
 
 

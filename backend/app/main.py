@@ -5,6 +5,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pymongo.errors import PyMongoError
 
 from app.api.v1.routes import live_capture_websocket
 from app.api.v1.routes import router as v1_router
@@ -84,6 +86,15 @@ app.include_router(v1_router, prefix="/api/v1")
 async def root_live_ws(websocket: WebSocket):
     """Direct `/ws/live` WebSocket alias delegating to `/api/v1/ws/live`."""
     await live_capture_websocket(websocket)
+
+
+@app.exception_handler(PyMongoError)
+async def mongo_error_handler(request: Request, exc: PyMongoError):
+    """Fail fast with HTTP 503 when MongoDB is unreachable instead of hanging or returning 500."""
+    return JSONResponse(
+        status_code=503,
+        content={"detail": f"Database service temporarily unavailable ({type(exc).__name__})."},
+    )
 
 
 @app.get("/health")

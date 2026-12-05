@@ -309,7 +309,7 @@ def _serve_media_with_range(
 
 
 def _dispatch_task(job_id: str) -> None:
-    """Dispatch processing task via Celery if available, falling back to background thread."""
+    """Dispatch processing task via Celery if Redis responds quickly, else run in background thread."""
     def _run_in_thread():
         try:
             process_audio_task(job_id)
@@ -317,12 +317,20 @@ def _dispatch_task(job_id: str) -> None:
             print(f"[routes] Background thread task failed: {thread_exc}")
 
     try:
-        from app.worker.celery_app import celery_app
-        with celery_app.connection_for_write(timeout=1.0) as conn:
-            conn.connect()
+        import redis
+
+        r_client = redis.Redis.from_url(
+            settings.REDIS_URL,
+            socket_connect_timeout=1.0,
+            socket_timeout=1.0,
+        )
+        try:
+            r_client.ping()
+        finally:
+            r_client.close()
         process_audio_task.delay(job_id)
     except Exception as exc:  # noqa: BLE001
-        print(f"[routes] Celery unavailable ({exc}), running task in background thread.")
+        print(f"[routes] Celery/Redis unavailable ({exc}), running task in background thread.")
         threading.Thread(target=_run_in_thread, daemon=True).start()
 
 
