@@ -12,6 +12,20 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
   const profileMenuRef = useRef(null)
   const [notifsOpen, setNotifsOpen] = useState(false)
   const notifsRef = useRef(null)
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine !== false : true
+  )
+
+  useEffect(() => {
+    const onUp = () => setIsOnline(true)
+    const onDown = () => setIsOnline(false)
+    window.addEventListener('online', onUp)
+    window.addEventListener('offline', onDown)
+    return () => {
+      window.removeEventListener('online', onUp)
+      window.removeEventListener('offline', onDown)
+    }
+  }, [])
 
   const [notifications, setNotifications] = useState(() => {
     const saved = localStorage.getItem('echotag_notifications')
@@ -273,6 +287,61 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
                       <span>Explore Library</span>
                     </button>
 
+                    <button
+                      onClick={() => {
+                        setProfileMenuOpen(false)
+                        navigate('/about/evaluation')
+                      }}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-on-surface hover:bg-surface-container transition-colors text-left"
+                    >
+                      <span className="material-symbols-outlined text-[16px] text-secondary">analytics</span>
+                      <span>Evaluation Metrics</span>
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setProfileMenuOpen(false)
+                        navigate('/entities')
+                      }}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-on-surface hover:bg-surface-container transition-colors text-left"
+                    >
+                      <span className="material-symbols-outlined text-[16px] text-primary">hub</span>
+                      <span>Entities Index</span>
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setProfileMenuOpen(false)
+                        navigate('/playlists')
+                      }}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-on-surface hover:bg-surface-container transition-colors text-left"
+                    >
+                      <span className="material-symbols-outlined text-[16px] text-secondary">queue_music</span>
+                      <span>Topic Playlists</span>
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setProfileMenuOpen(false)
+                        navigate('/compare')
+                      }}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-on-surface hover:bg-surface-container transition-colors text-left"
+                    >
+                      <span className="material-symbols-outlined text-[16px] text-primary">compare_arrows</span>
+                      <span>Compare Recordings</span>
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setProfileMenuOpen(false)
+                        navigate('/settings/api')
+                      }}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-on-surface hover:bg-surface-container transition-colors text-left"
+                    >
+                      <span className="material-symbols-outlined text-[16px] text-secondary">tune</span>
+                      <span>Settings & API</span>
+                    </button>
+
                     <div className="h-px bg-outline-variant/20 my-1" />
 
                     <button
@@ -302,13 +371,21 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
                       showToast('Could not load demo account')
                     }
                   }}
-                  className="hidden xs:flex px-2.5 sm:px-3 py-1.5 rounded-full bg-secondary-container/90 hover:bg-secondary-container text-on-secondary-container border border-secondary/30 text-xs font-bold transition-all active:scale-95 items-center gap-1 shadow-sm"
+                  className="flex px-2.5 sm:px-3 py-1.5 rounded-full bg-secondary-container/90 hover:bg-secondary-container text-on-secondary-container border border-secondary/30 text-xs font-bold transition-all active:scale-95 items-center gap-1 shadow-sm"
                   title="One-click demo login"
                 >
                   <span className="material-symbols-outlined text-[15px] text-secondary">bolt</span>
                   <span className="hidden sm:inline">Try demo account</span>
                   <span className="sm:hidden">Demo</span>
                 </button>
+                <Link
+                  to="/about/evaluation"
+                  className="hidden sm:flex px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant/30 text-xs font-semibold text-on-surface-variant hover:text-on-surface transition-all items-center gap-1"
+                  title="Benchmark Evaluation Metrics"
+                >
+                  <span className="material-symbols-outlined text-[15px]">analytics</span>
+                  <span>Benchmarks</span>
+                </Link>
                 <Link
                   to="/login"
                   className="px-3 py-1.5 rounded-full bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant/30 text-xs font-bold text-on-surface transition-all active:scale-95 flex items-center gap-1"
@@ -330,6 +407,14 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
 
       {/* ── Main Content Area ───────────────────────────────────── */}
       <main className="flex flex-col relative w-full pt-20 sm:pt-24 pb-48 min-h-screen max-w-7xl mx-auto">
+        {!isOnline && (
+          <div className="mx-4 sm:mx-6 mb-3 px-4 py-2.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-xs font-semibold flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2">
+              <span className="material-symbols-outlined text-[16px]">cloud_off</span>
+              Offline mode — app shell and opened transcripts, chapters, and notes remain available read-only.
+            </span>
+          </div>
+        )}
         {children}
       </main>
 
@@ -446,7 +531,7 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
           <button
             onClick={() => {
               if (currentJobId) navigate(`/player/${currentJobId}`)
-              else navigate('/player/demo-1')
+              else navigate('/explore')
             }}
             className={`flex flex-col items-center justify-center min-w-[54px] min-h-[48px] gap-0.5 transition-colors ${
               currentPath.startsWith('/player') ? 'text-secondary font-bold' : 'text-on-surface-variant hover:text-on-surface'
