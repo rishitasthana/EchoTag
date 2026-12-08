@@ -102,10 +102,11 @@ def process_audio_task(self, job_id: str) -> dict:
         current_stage = "transcription"
         from pipeline.transcription import transcribe
 
+        from app.core.config import settings
         from app.models.vocabulary import list_vocabulary_terms
 
         options = job.get("options") or {}
-        model_size = options.get("whisper_model") or "small"
+        model_size = options.get("whisper_model") or settings.WHISPER_MODEL_SIZE
         task = options.get("task", "transcribe")
 
         user_id = job.get("user_id")
