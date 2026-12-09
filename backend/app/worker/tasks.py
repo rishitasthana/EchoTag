@@ -19,8 +19,11 @@ Retry policy: transient errors (e.g. MongoDB connection drops, resource
 exhaustion) are retried up to 3 times with exponential backoff.
 """
 import asyncio
+import contextlib
 import sys
 from pathlib import Path
+
+from celery.signals import worker_ready
 
 # Ensure the backend root (parent of 'pipeline/') is on sys.path so that
 # `import pipeline.*` works regardless of the cwd Celery is launched from.
@@ -440,3 +443,52 @@ def poll_watch_dir_task() -> dict:
     from app.services.rss_feeds import poll_watch_directory
 
     return _run_async(poll_watch_directory())
+
+
+async def recover_worker_interrupted_jobs() -> int:
+    """Mark mid-flight processing jobs as failed on worker restart unless actively running elsewhere."""
+    from app.core.database import get_database
+
+    active_job_ids: set[str] = set()
+    with contextlib.suppress(Exception):
+        inspector = celery_app.control.inspect(timeout=0.5)
+        active_map = (inspector.active() or {}) if inspector else {}
+        for task_list in active_map.values():
+            for t in task_list or []:
+                if t.get("name") == "echotag.process_audio":
+                    t_args = t.get("args") or []
+                    t_kwargs = t.get("kwargs") or {}
+                    if isinstance(t_args, list | tuple) and t_args:
+                        active_job_ids.add(str(t_args[0]))
+                    elif isinstance(t_kwargs, dict) and t_kwargs.get("job_id"):
+                        active_job_ids.add(str(t_kwargs["job_id"]))
+
+    db = get_database()
+    query: dict = {
+        "status": {"$in": ["processing", "transcribing", "segmenting", "summarizing"]},
+    }
+    if active_job_ids:
+        query["job_id"] = {"$nin": sorted(active_job_ids)}
+
+    res = await db["jobs"].update_many(
+        query,
+        {
+            "$set": {
+                "status": "failed",
+                "failed_stage": "worker_interrupted",
+                "error": "Worker restarted while job was in progress. Click Retry to reprocess.",
+            }
+        },
+    )
+    return int(res.modified_count)
+
+
+@worker_ready.connect
+def _on_worker_ready(**_kwargs) -> None:
+    """Run mid-flight orphan sweep when a Celery worker boots cleanly."""
+    try:
+        recovered = _run_async(recover_worker_interrupted_jobs())
+        if recovered:
+            print(f"[worker_ready] Marked {recovered} interrupted processing job(s) failed for Retry.")
+    except Exception as exc:  # noqa: BLE001
+        print(f"[worker_ready] Orphan recovery skipped: {exc}")
