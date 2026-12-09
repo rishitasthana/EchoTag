@@ -544,10 +544,17 @@ def _attach_chapter_thumb_urls(job_id: str, chapters: list[dict]) -> list[dict]:
 
 
 def _enrich_job_payload(job: dict) -> dict:
-    """Ensure media_type, stable chapter_ids, thumbnail URLs, and lens defaults are present when returning results."""
+    """Ensure media_type, duration, stable chapter_ids, thumbnail URLs, and lens defaults are present when returning results."""
     fn = (job.get("filename") or "").lower()
     if not job.get("media_type"):
         job["media_type"] = "video" if fn.endswith((".mp4", ".mov", ".mkv", ".webm", ".avi")) else "audio"
+    if not job.get("duration"):
+        transcript = job.get("transcript") or []
+        chapters = job.get("chapters") or []
+        if transcript:
+            job["duration"] = round(max(float(s.get("end") or s.get("start") or 0.0) for s in transcript), 3)
+        elif chapters:
+            job["duration"] = round(max(float(c.get("end") or c.get("end_time") or c.get("start") or 0.0) for c in chapters), 3)
     if job.get("transcript"):
         clean_transcript = []
         for seg in job["transcript"]:

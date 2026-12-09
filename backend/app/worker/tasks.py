@@ -298,6 +298,7 @@ def process_audio_task(self, job_id: str) -> dict:
             diarization_mode=diarization_meta.get("mode", "speaker_turns"),
             diarization_notice=diarization_meta.get("notice"),
             sentiment_timeline=sentiment_timeline,
+            duration=total_dur,
         ))
         _run_async(update_job_status(job_id, "done"))
 

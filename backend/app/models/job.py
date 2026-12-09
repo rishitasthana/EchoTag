@@ -209,6 +209,7 @@ async def update_job_results(
     diarization_mode: str | None = None,
     diarization_notice: str | None = None,
     sentiment_timeline: dict | None = None,
+    duration: float | None = None,
 ) -> None:
     db = get_database()
     update_data: dict[str, Any] = {
@@ -216,6 +217,8 @@ async def update_job_results(
         "filler_timestamps": filler_timestamps,
         "dead_air_timestamps": dead_air_timestamps,
     }
+    if duration is not None:
+        update_data["duration"] = round(float(duration), 3)
     if tags is not None:
         update_data["tags"] = tags
     if action_items is not None:
