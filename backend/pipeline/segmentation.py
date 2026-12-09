@@ -198,7 +198,7 @@ def _merge_short_chapters(
                     # skip this chapter; next iteration handles merged
                     i += 1
                     continue
-                else:
+                elif new_chapters:
                     # Last chapter — merge backward
                     prev = new_chapters[-1]
                     prev["end"] = ch["end"]
@@ -206,6 +206,9 @@ def _merge_short_chapters(
                     prev["text"] = prev["text"] + " " + ch["text"]
                     i += 1
                     continue
+                else:
+                    # All earlier chapters merged forward into this single remaining chapter.
+                    merged = False
             new_chapters.append(ch)
             i += 1
         chapters = new_chapters
