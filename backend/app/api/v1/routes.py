@@ -1854,7 +1854,7 @@ async def _finalize_live_wav_job(
     write_pcm_to_wav(pcm_bytes, dest, sample_rate=sample_rate)
     validate_media_with_ffprobe(dest)
     file_hash = hashlib.sha256(dest.read_bytes()).hexdigest()
-    rel_path = str(dest.relative_to(settings.UPLOAD_DIR.resolve()))
+    rel_path = dest.name
     lens = output_lens if output_lens in ("overview", "study", "meeting", "podcast") else "overview"
     clean_title = (title or "").strip() or "Live Capture"
     options = {
