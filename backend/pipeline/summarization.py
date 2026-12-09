@@ -49,7 +49,12 @@ def _get_model():
     return _tokenizer, _model
 
 
-def _run_model(text: str, max_new_tokens: int = 120, min_new_tokens: int = 10) -> str:
+def _run_model(
+    text: str,
+    max_new_tokens: int = 120,
+    min_new_tokens: int = 10,
+    num_beams: int = 2,
+) -> str:
     """Tokenize, generate, and decode a summary string."""
     tokenizer, model = _get_model()
     inputs = tokenizer(
@@ -63,8 +68,8 @@ def _run_model(text: str, max_new_tokens: int = 120, min_new_tokens: int = 10) -
             **inputs,
             max_new_tokens=max_new_tokens,
             min_new_tokens=min_new_tokens,
-            num_beams=4,
-            early_stopping=True,
+            num_beams=num_beams,
+            early_stopping=num_beams > 1,
         )
     return tokenizer.decode(ids[0], skip_special_tokens=True).strip()
 
@@ -117,7 +122,7 @@ def _generate_title(summary: str) -> str:
 
     # ── Strategy 1: Re-summarize with tight length to force a headline ────
     try:
-        headline = _run_model(summary, max_new_tokens=20, min_new_tokens=4)
+        headline = _run_model(summary, max_new_tokens=20, min_new_tokens=4, num_beams=1)
 
         # Clean up: remove trailing partial phrases
         headline = re.sub(r'\s+(and|or|but|the|a|an|in|of|to|is|are|was)\s*$',

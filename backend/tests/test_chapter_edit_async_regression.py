@@ -86,3 +86,18 @@ def test_chapter_edit_offloads_cpu_work_via_to_thread() -> None:
 
     assert res["status"] == "ok"
     assert "apply_chapter_edit" in offloaded_funcs
+
+
+def test_summarization_uses_fast_beam_settings_for_cpu_responsiveness() -> None:
+    beam_calls: list[int] = []
+
+    def _fake_run_model(_text: str, max_new_tokens: int = 120, min_new_tokens: int = 10, num_beams: int = 2) -> str:
+        beam_calls.append(num_beams)
+        return "Concise summary output for testing."
+
+    with patch("pipeline.summarization._run_model", side_effect=_fake_run_model):
+        res = summarization.summarize("This is a moderately long test transcript discussing caching and CPU decoding.")
+
+    assert res["summary"]
+    assert res["title"]
+    assert beam_calls == [2, 1]
