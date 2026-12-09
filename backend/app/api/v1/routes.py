@@ -776,6 +776,32 @@ def _refresh_affected_thumbnails(job: dict, chapters: list[dict], recomputed_ids
     return out
 
 
+def _finalize_chapter_derived_data(
+    job: dict,
+    updated_chapters: list[dict],
+    recomputed_ids: list[str],
+) -> tuple[list[dict], dict]:
+    """Refresh thumbnails, entities, embeddings, and density for edited chapters off the event loop."""
+    updated_chapters = _refresh_affected_thumbnails(job, updated_chapters, recomputed_ids)
+    transcript = job.get("transcript") or []
+    if recomputed_ids:
+        sub_chs = [ch for ch in updated_chapters if ch.get("chapter_id") in recomputed_ids]
+        if sub_chs:
+            sub_ent_chs, _ = extract_chapter_entities(sub_chs, transcript)
+            try:
+                _, sub_emb_chs = compute_embeddings([], sub_ent_chs)
+            except Exception:  # noqa: BLE001
+                sub_emb_chs = sub_ent_chs
+            by_cid = {c["chapter_id"]: c for c in sub_emb_chs}
+            updated_chapters = [by_cid.get(c["chapter_id"], c) for c in updated_chapters]
+    fresh_density = compute_density_series(
+        updated_chapters,
+        transcript,
+        duration=float(job.get("duration") or 0.0),
+    )
+    return updated_chapters, fresh_density
+
+
 async def _apply_and_persist_chapter_edit(
     job_id: str,
     payload: UpdateChaptersRequest,
@@ -789,7 +815,8 @@ async def _apply_and_persist_chapter_edit(
 
     chapters_payload = [ch.model_dump() for ch in payload.chapters] if payload.chapters is not None else None
     try:
-        updated_chapters, affected_ids, recomputed_ids = apply_chapter_edit(
+        updated_chapters, affected_ids, recomputed_ids = await asyncio.to_thread(
+            apply_chapter_edit,
             job,
             action=payload.action,
             chapters_payload=chapters_payload,
@@ -801,24 +828,13 @@ async def _apply_and_persist_chapter_edit(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    updated_chapters = _refresh_affected_thumbnails(job, updated_chapters, recomputed_ids)
-    if recomputed_ids:
-        transcript = job.get("transcript") or []
-        sub_chs = [ch for i, ch in enumerate(updated_chapters) if ch.get("chapter_id") in recomputed_ids]
-        if sub_chs:
-            sub_ent_chs, _ = extract_chapter_entities(sub_chs, transcript)
-            try:
-                _, sub_emb_chs = compute_embeddings([], sub_ent_chs)
-            except Exception:  # noqa: BLE001
-                sub_emb_chs = sub_ent_chs
-            by_cid = {c["chapter_id"]: c for c in sub_emb_chs}
-            updated_chapters = [by_cid.get(c["chapter_id"], c) for c in updated_chapters]
-    updated_lenses = mark_lens_outputs_stale(job.get("lens_outputs"), affected_ids)
-    fresh_density = compute_density_series(
+    updated_chapters, fresh_density = await asyncio.to_thread(
+        _finalize_chapter_derived_data,
+        job,
         updated_chapters,
-        job.get("transcript") or [],
-        duration=float(job.get("duration") or 0.0),
+        recomputed_ids,
     )
+    updated_lenses = mark_lens_outputs_stale(job.get("lens_outputs"), affected_ids)
     await update_job_chapters_and_lenses(
         job_id,
         updated_chapters,

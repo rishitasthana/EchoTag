@@ -38,8 +38,12 @@ def _get_model():
     global _tokenizer, _model
     if _model is None:
         print("[summarization] Loading distilbart-cnn-12-6 …")
-        _tokenizer = AutoTokenizer.from_pretrained(_MODEL_NAME)
-        _model = AutoModelForSeq2SeqLM.from_pretrained(_MODEL_NAME)
+        try:
+            _tokenizer = AutoTokenizer.from_pretrained(_MODEL_NAME, local_files_only=True)
+            _model = AutoModelForSeq2SeqLM.from_pretrained(_MODEL_NAME, local_files_only=True)
+        except OSError:
+            _tokenizer = AutoTokenizer.from_pretrained(_MODEL_NAME)
+            _model = AutoModelForSeq2SeqLM.from_pretrained(_MODEL_NAME)
         _model.eval()
         print("[summarization] Model loaded.")
     return _tokenizer, _model

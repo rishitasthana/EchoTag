@@ -32,7 +32,10 @@ def _get_model() -> SentenceTransformer:
     global _embed_model
     if _embed_model is None:
         print("[segmentation] Loading sentence-transformers model …")
-        _embed_model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
+        try:
+            _embed_model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2", local_files_only=True)
+        except OSError:
+            _embed_model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
         print("[segmentation] Model loaded.")
     return _embed_model
 
