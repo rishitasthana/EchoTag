@@ -5,9 +5,15 @@ This module defines a clean interface that currently uses the local filesystem.
 To swap to S3 (or any other provider) later, replace only the implementations
 of `save_upload`, `get_audio_path`, and `delete_audio` — all callers stay the same.
 """
+import ipaddress
+import json
+import shutil
+import socket
+import subprocess
 from pathlib import Path
+from urllib.parse import urljoin, urlparse
 
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile, status
 
 from app.core.config import settings
 
@@ -50,28 +56,166 @@ async def save_upload(file: UploadFile, job_id: str, max_bytes: int | None = Non
     return dest, hasher.hexdigest()
 
 
+def _is_forbidden_ip(ip_str: str) -> bool:
+    """Return True if IP is loopback, private, link-local, multicast, reserved, or unspecified."""
+    try:
+        ip_obj = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return True
+    return bool(
+        ip_obj.is_private
+        or ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_multicast
+        or ip_obj.is_reserved
+        or ip_obj.is_unspecified
+    )
+
+
+def validate_safe_remote_url(raw_url: str) -> list[str]:
+    """
+    Validate a remote HTTP(S) URL against SSRF attacks by blocking non-http(s) schemes,
+    localhost names, private/link-local IPs, and DNS resolutions into internal networks.
+    Returns resolved safe IP strings.
+    """
+    parsed = urlparse((raw_url or "").strip())
+    if parsed.scheme.lower() not in ("http", "https"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid URL scheme. Must begin with http:// or https://",
+        )
+    hostname = (parsed.hostname or "").strip().lower()
+    if not hostname or hostname in ("localhost", "localhost.localdomain") or hostname.endswith(".local"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Blocked URL host: local or internal addresses are not permitted.",
+        )
+
+    # Reject literal forbidden IP immediately
+    try:
+        ipaddress.ip_address(hostname)
+        if _is_forbidden_ip(hostname):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Blocked URL IP: private, loopback, or link-local addresses are not permitted.",
+            )
+        return [hostname]
+    except ValueError:
+        pass
+
+    port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+    try:
+        addr_info = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Could not resolve remote hostname '{hostname}': {exc}",
+        ) from exc
+
+    resolved_ips: list[str] = []
+    for _family, _socktype, _proto, _canon, sockaddr in addr_info:
+        ip_str = sockaddr[0].split("%")[0]
+        if _is_forbidden_ip(ip_str):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Blocked URL: target hostname resolves to a private, loopback, or link-local IP.",
+            )
+        if ip_str not in resolved_ips:
+            resolved_ips.append(ip_str)
+
+    if not resolved_ips:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Could not resolve remote host to any routable public IP.",
+        )
+    return resolved_ips
+
+
+def validate_media_with_ffprobe(media_path: Path) -> dict:
+    """
+    Validate via ffprobe that a saved upload contains an audio or video stream,
+    independent of file extension or client MIME type.
+    """
+    ffprobe_bin = shutil.which("ffprobe")
+    if not ffprobe_bin:
+        return {"validated": False, "streams": []}
+
+    cmd = [
+        ffprobe_bin,
+        "-v",
+        "error",
+        "-show_entries",
+        "stream=codec_type,codec_name",
+        "-of",
+        "json",
+        str(media_path),
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15, check=False)
+        data = json.loads(proc.stdout or "{}")
+    except (subprocess.SubprocessError, json.JSONDecodeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=f"Invalid or unreadable media container: {exc}",
+        ) from exc
+
+    streams = [s for s in (data.get("streams") or []) if s.get("codec_type") in ("audio", "video")]
+    if proc.returncode != 0 or not streams:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Uploaded file failed ffprobe verification: no valid audio or video stream found.",
+        )
+    return {"validated": True, "streams": streams}
+
+
+def validate_media_duration(media_path: Path, max_duration_s: float | None = None) -> float:
+    """Inspect media container duration via ffprobe and reject streams exceeding `max_duration_s`."""
+    limit_s = float(max_duration_s or settings.MAX_DURATION_S)
+    ffprobe_bin = shutil.which("ffprobe")
+    if not ffprobe_bin:
+        return 0.0
+    cmd = [
+        ffprobe_bin,
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "json",
+        str(media_path),
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15, check=False)
+        data = json.loads(proc.stdout or "{}")
+        duration = float((data.get("format") or {}).get("duration") or 0.0)
+    except (subprocess.SubprocessError, json.JSONDecodeError, ValueError, TypeError):
+        return 0.0
+
+    if duration > limit_s:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Media duration ({duration:.1f}s) exceeds maximum allowed limit of {limit_s:.0f}s.",
+        )
+    return duration
+
+
 async def save_remote_url(
     url: str,
     job_id: str,
     max_bytes: int | None = None,
 ) -> tuple[Path, str, str]:
     """
-    Download audio from a remote URL (YouTube, SoundCloud, podcast feed, or direct audio link).
+    Download audio from a remote URL (YouTube, SoundCloud, podcast feed, or direct audio link),
+    validating scheme + DNS resolution on initial URL and every redirect against SSRF.
     Returns (saved_path, sha256_hash, derived_title).
     """
     import asyncio
     import hashlib
-    from urllib.parse import urlparse
 
     import httpx
-    from fastapi import HTTPException, status
 
     url = url.strip()
-    if not url.startswith(("http://", "https://")):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid URL scheme. Must begin with http:// or https://",
-        )
+    validate_safe_remote_url(url)
 
     out_dir = _job_dir(job_id)
     dest = out_dir / "original.mp3"
@@ -109,7 +253,7 @@ async def save_remote_url(
         except Exception as yt_err:  # noqa: BLE001
             print(f"[storage] yt-dlp attempt failed ({yt_err}), falling back to direct HTTP stream")
 
-    # 2. Fallback or direct HTTP stream
+    # 2. Fallback or direct HTTP stream with SSRF-checked manual redirect handling
     if not downloaded:
         parsed = urlparse(url)
         path_name = Path(parsed.path).name
@@ -120,28 +264,48 @@ async def save_remote_url(
 
         hasher = hashlib.sha256()
         total_read = 0
+        current_url = url
+        max_redirects = 5
+
         try:
-            async with (
-                httpx.AsyncClient(follow_redirects=True, timeout=60.0) as client,
-                client.stream("GET", url) as resp,
-            ):
-                if resp.status_code >= 400:
+            async with httpx.AsyncClient(follow_redirects=False, timeout=60.0) as client:
+                for _hop in range(max_redirects + 1):
+                    validate_safe_remote_url(current_url)
+                    async with client.stream("GET", current_url) as resp:
+                        if resp.status_code in (301, 302, 303, 307, 308):
+                            location = resp.headers.get("location")
+                            if not location:
+                                raise HTTPException(
+                                    status_code=status.HTTP_400_BAD_REQUEST,
+                                    detail="Remote URL redirect missing Location header.",
+                                )
+                            current_url = urljoin(current_url, location)
+                            validate_safe_remote_url(current_url)
+                            continue
+
+                        if resp.status_code >= 400:
+                            raise HTTPException(
+                                status_code=status.HTTP_400_BAD_REQUEST,
+                                detail=f"Failed to fetch audio from URL (HTTP {resp.status_code}).",
+                            )
+                        with dest.open("wb") as out_f:
+                            async for chunk in resp.aiter_bytes(chunk_size=1024 * 64):
+                                total_read += len(chunk)
+                                if max_bytes and total_read > max_bytes:
+                                    out_f.close()
+                                    dest.unlink(missing_ok=True)
+                                    raise HTTPException(
+                                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                                        detail="Audio file from URL exceeds the maximum allowed size limit.",
+                                    )
+                                hasher.update(chunk)
+                                out_f.write(chunk)
+                        break
+                else:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=f"Failed to fetch audio from URL (HTTP {resp.status_code}).",
+                        detail="Too many redirects while fetching remote media URL.",
                     )
-                with dest.open("wb") as out_f:
-                    async for chunk in resp.aiter_bytes(chunk_size=1024 * 64):
-                        total_read += len(chunk)
-                        if max_bytes and total_read > max_bytes:
-                            out_f.close()
-                            dest.unlink(missing_ok=True)
-                            raise HTTPException(
-                                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                                detail="Audio file from URL exceeds the maximum allowed size limit.",
-                            )
-                        hasher.update(chunk)
-                        out_f.write(chunk)
         except httpx.RequestError as exc:
             dest.unlink(missing_ok=True)
             raise HTTPException(
@@ -175,6 +339,24 @@ def get_audio_path(job_id: str, filename: str) -> Path:
 def get_normalized_path(job_id: str) -> Path:
     """Return the expected path for the ffmpeg-normalised WAV."""
     return _job_dir(job_id) / "normalized.wav"
+
+
+def get_thumbnail_dir(job_id: str) -> Path:
+    """Return (and create) the per-job chapter thumbnails directory under media storage."""
+    thumb_dir = (_job_dir(job_id) / "thumbnails").resolve()
+    thumb_dir.mkdir(parents=True, exist_ok=True)
+    return thumb_dir
+
+
+def resolve_thumbnail_path(job_id: str, rel_path: str | None) -> Path | None:
+    """Safely resolve a stored chapter thumbnail path inside the job's media directory."""
+    if not rel_path:
+        return None
+    job_root = _job_dir(job_id).resolve()
+    candidate = (job_root / rel_path).resolve()
+    if not candidate.is_relative_to(job_root):
+        return None
+    return candidate if candidate.exists() and candidate.is_file() else None
 
 
 def delete_audio(job_id: str) -> None:
