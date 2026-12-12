@@ -1,26 +1,22 @@
 """
-EchoTag — Speaker Turn Tagging / Diarization Fallback.
+EchoTag — Speaker Turn Tagging & Optional Neural Diarization (pyannote.audio).
 
-Analyzes pause durations and acoustic shift heuristics between sentences
-to tag each sentence with a estimated speaker label ("Speaker 1", "Speaker 2", etc.).
+When `ENABLE_PYANNOTE=true`, `HF_TOKEN` is configured, and `pyannote.audio` is
+installed, lazy-imports pyannote to perform neural diarization. Otherwise falls
+back gracefully to pause-based "Speaker turns" with a clear UI status notice.
 """
 from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from app.core.config import settings
 
 
 def tag_speakers(sentences: list[dict], silence_threshold_s: float = 1.2) -> list[dict]:
     """
-    Assign speaker turn labels ("Speaker 1", "Speaker 2") to sentence objects.
-
-    A speaker turn switch is triggered when:
-    1. A pause > silence_threshold_s occurs between consecutive sentences, OR
-    2. A distinct conversational marker or question/answer pattern occurs.
-
-    Args:
-        sentences: List of {start, end, text} dicts.
-        silence_threshold_s: Minimum gap between sentences to suggest speaker change.
-
-    Returns:
-        List of dicts with updated 'speaker' field.
+    Assign speaker turn labels ("Speaker 1", "Speaker 2") to sentence objects
+    using pause gaps between consecutive utterances.
     """
     if not sentences:
         return []
@@ -34,8 +30,6 @@ def tag_speakers(sentences: list[dict], silence_threshold_s: float = 1.2) -> lis
         if i > 0:
             prev_end = sentences[i - 1]["end"]
             gap = sent["start"] - prev_end
-
-            # Check if there is a significant pause indicating speaker switch
             if gap >= silence_threshold_s:
                 current_speaker_idx = 2 if current_speaker_idx == 1 else 1
 
@@ -43,3 +37,106 @@ def tag_speakers(sentences: list[dict], silence_threshold_s: float = 1.2) -> lis
         tagged_sentences.append(item)
 
     return tagged_sentences
+
+
+def _format_speaker_label(raw_label: str, label_map: dict[str, str]) -> str:
+    if raw_label not in label_map:
+        label_map[raw_label] = f"Speaker {len(label_map) + 1}"
+    return label_map[raw_label]
+
+
+def diarize_speakers(
+    sentences: list[dict[str, Any]],
+    audio_path: str | Path | None = None,
+    use_pyannote: bool = False,
+    silence_threshold_s: float = 1.2,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """
+    Diarize `sentences` with optional pyannote.audio when enabled + authenticated + available;
+    otherwise fall back cleanly to pause-based Speaker turns with metadata.
+    """
+    if not sentences:
+        return [], {"mode": "speaker_turns", "label": "Speaker turns", "notice": None}
+
+    if not use_pyannote:
+        return (
+            tag_speakers(sentences, silence_threshold_s=silence_threshold_s),
+            {"mode": "speaker_turns", "label": "Speaker turns", "notice": None},
+        )
+
+    if not settings.ENABLE_PYANNOTE:
+        return (
+            tag_speakers(sentences, silence_threshold_s=silence_threshold_s),
+            {
+                "mode": "speaker_turns",
+                "label": "Speaker turns",
+                "notice": "Neural diarization is disabled (ENABLE_PYANNOTE=false); using Speaker turns.",
+            },
+        )
+
+    if not (settings.HF_TOKEN or "").strip():
+        return (
+            tag_speakers(sentences, silence_threshold_s=silence_threshold_s),
+            {
+                "mode": "speaker_turns",
+                "label": "Speaker turns",
+                "notice": "Neural diarization requires HF_TOKEN in backend config; fell back to Speaker turns.",
+            },
+        )
+
+    if not audio_path or not Path(audio_path).exists():
+        return (
+            tag_speakers(sentences, silence_threshold_s=silence_threshold_s),
+            {
+                "mode": "speaker_turns",
+                "label": "Speaker turns",
+                "notice": "Audio file unavailable for pyannote diarization; fell back to Speaker turns.",
+            },
+        )
+
+    try:
+        from pyannote.audio import Pipeline  # type: ignore
+
+        pipeline = Pipeline.from_pretrained(
+            "pyannote/speaker-diarization-3.1",
+            use_auth_token=settings.HF_TOKEN.strip(),
+        )
+        annotation = pipeline(str(audio_path))
+        turns: list[tuple[float, float, str]] = []
+        for turn, _track, speaker_raw in annotation.itertracks(yield_label=True):
+            turns.append((float(turn.start), float(turn.end), str(speaker_raw)))
+
+        if not turns:
+            raise RuntimeError("No speaker turns returned by pyannote pipeline.")
+
+        label_map: dict[str, str] = {}
+        tagged: list[dict[str, Any]] = []
+        for sent in sentences:
+            item = dict(sent)
+            s_start = float(item.get("start") or 0.0)
+            s_end = float(item.get("end") or s_start)
+            best_raw = turns[0][2]
+            best_overlap = -1.0
+            for t_start, t_end, spk_raw in turns:
+                overlap = min(s_end, t_end) - max(s_start, t_start)
+                if overlap > best_overlap:
+                    best_overlap = overlap
+                    best_raw = spk_raw
+            item["speaker"] = _format_speaker_label(best_raw, label_map)
+            tagged.append(item)
+
+        return tagged, {
+            "mode": "neural_diarization",
+            "label": "Neural diarization (pyannote)",
+            "notice": None,
+        }
+    except Exception as exc:  # noqa: BLE001
+        print(f"[speaker_tagger] pyannote fallback to Speaker turns: {exc}")
+        return (
+            tag_speakers(sentences, silence_threshold_s=silence_threshold_s),
+            {
+                "mode": "speaker_turns",
+                "label": "Speaker turns",
+                "notice": f"Neural diarization unavailable ({type(exc).__name__}); fell back to Speaker turns.",
+            },
+        )

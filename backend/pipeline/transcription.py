@@ -11,6 +11,7 @@ worker process and reused across tasks, avoiding the expensive model reload cost
 """
 from __future__ import annotations
 
+import inspect
 from typing import Any
 
 from app.core.config import settings
@@ -32,12 +33,13 @@ except Exception:  # noqa: BLE001, S110
 class TranscriptionResult(tuple):
     """
     Subclass of tuple (segments, words) providing backward-compatible 2-element
-    unpacking while also exposing detected language metadata.
+    unpacking while also exposing detected language metadata and vocabulary terms used.
     """
     segments: list[dict]
     words: list[dict]
     language: str
     language_probability: float
+    vocabulary_used: list[str]
 
     def __new__(
         cls,
@@ -45,12 +47,14 @@ class TranscriptionResult(tuple):
         words: list[dict],
         language: str = "en",
         language_probability: float = 1.0,
+        vocabulary_used: list[str] | None = None,
     ):
         obj = super().__new__(cls, (segments, words))
         obj.segments = segments
         obj.words = words
         obj.language = language
         obj.language_probability = language_probability
+        obj.vocabulary_used = list(vocabulary_used or [])
         return obj
 
 
@@ -72,38 +76,69 @@ def get_whisper_model(model_size: str | None = None) -> WhisperModel:
     return _models[size]
 
 
+def build_whisper_prompt(custom_terms: list[str] | None, max_chars: int | None = None) -> tuple[str | None, list[str]]:
+    """
+    Format and truncate custom vocabulary terms cleanly to fit Whisper's prompt budget.
+    Returns `(prompt_str_or_none, used_terms)`.
+    """
+    if not custom_terms:
+        return None, []
+    limit = max_chars if max_chars is not None else settings.WHISPER_PROMPT_MAX_CHARS
+    prefix = "Vocabulary: "
+    used: list[str] = []
+    seen: set[str] = set()
+    cur_len = len(prefix)
+
+    for raw in custom_terms:
+        term = str(raw or "").strip()
+        if not term:
+            continue
+        low = term.lower()
+        if low in seen:
+            continue
+        addition = f"{', ' if used else ''}{term}"
+        if cur_len + len(addition) > limit:
+            break
+        used.append(term)
+        seen.add(low)
+        cur_len += len(addition)
+
+    if not used:
+        return None, []
+    return f"{prefix}{', '.join(used)}", used
+
+
 def transcribe(
     audio_path: str | Any,
     model_size: str | None = None,
     task: str = "transcribe",
+    custom_terms: list[str] | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """
-    Transcribe audio and return (segments, words).
-
-    Args:
-        audio_path: Path to the normalised 16 kHz mono WAV file.
-        model_size: Optional whisper model size ('tiny', 'base', 'small', 'medium').
-        task: 'transcribe' or 'translate' (Phase 3).
-
-    Returns:
-        segments: List of {start: float, end: float, text: str}
-                  One entry per Whisper VAD segment (roughly sentence-sized).
-                  These are persisted to MongoDB.
-
-        words:    List of {start: float, end: float, word: str}
-                  Word-level timestamps for precise filler detection.
-                  *** Passed in-memory only — NOT stored in MongoDB ***
+    Transcribe audio with optional custom vocabulary prompt biasing and return (segments, words).
     """
     model = get_whisper_model(model_size)
+    prompt_str, used_terms = build_whisper_prompt(custom_terms)
 
-    raw_segments, info = model.transcribe(
-        str(audio_path),
-        word_timestamps=True,    # required for filler detection
-        vad_filter=True,         # skip non-speech regions
-        vad_parameters={"min_silence_duration_ms": 500},
-        language=None,           # auto-detect language
-        task=task,
-    )
+    transcribe_kwargs: dict[str, Any] = {
+        "word_timestamps": True,
+        "vad_filter": True,
+        "vad_parameters": {"min_silence_duration_ms": 500},
+        "language": None,
+        "task": task,
+    }
+    if prompt_str:
+        sig = inspect.signature(model.transcribe)
+        if "initial_prompt" in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        ):
+            transcribe_kwargs["initial_prompt"] = prompt_str
+        if "hotwords" in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        ):
+            transcribe_kwargs["hotwords"] = ", ".join(used_terms)
+
+    raw_segments, info = model.transcribe(str(audio_path), **transcribe_kwargs)
 
     segments: list[dict] = []
     words: list[dict] = []
@@ -137,4 +172,10 @@ def transcribe(
         f"[transcription] Done. {len(segments)} segments, {len(words)} words detected. "
         f"Language: '{detected_language}' (confidence: {detected_prob * 100:.1f}%)"
     )
-    return TranscriptionResult(segments, words, language=detected_language, language_probability=detected_prob)
+    return TranscriptionResult(
+        segments,
+        words,
+        language=detected_language,
+        language_probability=detected_prob,
+        vocabulary_used=used_terms,
+    )
