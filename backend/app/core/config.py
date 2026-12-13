@@ -25,6 +25,7 @@ class Settings(BaseSettings):
 
     # ── Storage ───────────────────────────────────────────────────────────────
     UPLOAD_DIR: Path = Path("./uploads")
+    BENCHMARK_RESULTS_PATH: Path = Path("./benchmark_results.json")
 
     # ── Whisper (ASR) ─────────────────────────────────────────────────────────
     # "small" is the default — better accuracy for technical/accented speech.
@@ -56,6 +57,8 @@ class Settings(BaseSettings):
     # ── Highlight Clip ────────────────────────────────────────────────────────
     # Maximum duration for the auto-generated highlight clip (seconds).
     HIGHLIGHT_DURATION_S: float = 120.0  # 2 minutes
+    MAX_CLIP_DURATION_S: float = 600.0   # 10 minutes hard cap for on-demand clips
+    DENSITY_WINDOW_S: float = 30.0       # Window size for scrubber density heatmap
 
     # ── Job Cleanup ───────────────────────────────────────────────────────────
     # Jobs older than this are deleted by the scheduled cleanup task.
@@ -63,11 +66,56 @@ class Settings(BaseSettings):
 
     # ── Rate Limiting ─────────────────────────────────────────────────────────
     RATE_LIMIT: str = "10/minute"  # slowapi format
+    LENS_RATE_LIMIT_PER_MIN: int = 15
+    AUTH_RATE_LIMIT_PER_MIN: int = 20
+    ASK_RATE_LIMIT_PER_MIN: int = 30
 
     # ── Authentication ────────────────────────────────────────────────────────
     JWT_SECRET: str = "echotag-super-secret-jwt-key-2026-acoustic-intelligence"
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
+
+    # ── Optional Cloud AI Keys (Hybrid Mode) ─────────────────────────────────
+    # If set in .env, enables LLM-enhanced explanations, notes, cue cards & MCQs.
+    # Leave blank to run 100% locally/offline with built-in NLP models.
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-2.0-flash"
+    OPENAI_API_KEY: str = ""
+    OPENAI_MODEL: str = "gpt-4o-mini"
+
+    # ── Knowledge Layer & Optional NLP Flags (Phase 6 & 8) ────────────────────
+    ENABLE_SPACY_NER: bool = False
+    SPACY_MODEL: str = "en_core_web_sm"
+    ENABLE_PYANNOTE: bool = False
+    HF_TOKEN: str = ""
+    ENABLE_SENTIMENT_MODEL: bool = False
+    WHISPER_PROMPT_MAX_CHARS: int = 600
+    RELATED_CHAPTERS_MIN_SCORE: float = 0.30
+    RELATED_CHAPTERS_TOP_N: int = 5
+
+    # ── Automation, RSS & Integrations (Phase 9) ──────────────────────────────
+    API_KEY_RATE_LIMIT_PER_MIN: int = 60
+    RSS_MAX_FEEDS_PER_USER: int = 10
+    RSS_MAX_EPISODES_PER_POLL: int = 3
+    RSS_POLL_INTERVAL_MINUTES: int = 15
+    WATCH_DIR: str = ""
+    INTEGRATIONS_SECRET: str = ""
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""
+    SMTP_USE_TLS: bool = True
+    SLACK_DEFAULT_WEBHOOK_URL: str = ""
+    NOTION_API_KEY: str = ""
+    NOTION_DEFAULT_PARENT_PAGE_ID: str = ""
+
+    # ── Live WebSocket Capture (Phase 10) ─────────────────────────────────────
+    LIVE_WHISPER_MODEL_SIZE: str = "tiny"
+    LIVE_MAX_CONCURRENT_SESSIONS: int = 2
+    LIVE_MAX_DURATION_S: int = 1800  # 30 minutes
+    LIVE_SAMPLE_RATE: int = 16000
+    LIVE_CHUNK_STEP_S: float = 2.0
 
     # ── CORS ──────────────────────────────────────────────────────────────────
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]

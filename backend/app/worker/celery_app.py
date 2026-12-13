@@ -53,5 +53,15 @@ celery_app.conf.update(
             "schedule": crontab(hour=3, minute=0),  # Run daily at 3:00 AM UTC
             "options": {"queue": "default"},
         },
+        "poll-rss-subscriptions": {
+            "task": "echotag.poll_rss_subscriptions",
+            "schedule": crontab(minute=f"*/{max(5, int(settings.RSS_POLL_INTERVAL_MINUTES))}"),
+            "options": {"queue": "default"},
+        },
+        "poll-watch-directory": {
+            "task": "echotag.poll_watch_dir",
+            "schedule": crontab(minute="*/10"),
+            "options": {"queue": "default"},
+        },
     },
 )
