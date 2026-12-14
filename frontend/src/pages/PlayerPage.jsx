@@ -1,15 +1,29 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import AppLayout from '../components/AppLayout'
 import TranscriptPanel from '../components/TranscriptPanel'
+import {
+  ExportTabView,
+  MeetingLensView,
+  OverviewLensView,
+  PodcastLensView,
+  StudyLensView,
+} from '../components/StudyStudioTabs'
 import { useJobStatus } from '../hooks/useJobStatus'
 import {
   askQuestion,
+  downloadJobClip,
+  generateJobLens,
   getAudioUrl,
+  getChapterThumbnailUrl,
   getExportUrl,
+  getRelatedChapters,
+  getResults,
   getSharedAudioUrl,
   getSharedRecording,
+  pushJobToIntegration,
   renameSpeaker,
+  setJobLens,
   shareJob,
   updateActionItem,
   updateChapters,
@@ -18,37 +32,108 @@ import {
   updateTranscript,
 } from '../api/client'
 import { usePlayer } from '../context/usePlayer'
-import { DEMO_SESSIONS } from '../data/demoData'
+
+const LENS_OPTIONS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'study', label: 'Study' },
+  { id: 'meeting', label: 'Meeting' },
+  { id: 'podcast', label: 'Podcast' },
+]
+
+const VALID_MAIN_TABS = new Set(['overview', 'chapters', 'transcript', 'ask', 'analytics', 'export'])
 
 export default function PlayerPage({ isSharedView = false }) {
   const { jobId, token } = useParams()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { showToast } = usePlayer()
 
   const isShared = isSharedView || !!token
   const [sharedResults, setSharedResults] = useState(null)
   const [sharedLoading, setSharedLoading] = useState(isShared)
 
-  // Fetch shared recording data if in public read-only mode
+  const urlTabParam = searchParams.get('tab')
+  const urlLensParam = searchParams.get('lens')
+  const urlTimeParam = searchParams.get('t')
+  const urlStartParam = searchParams.get('start')
+  const urlEndParam = searchParams.get('end')
+  const urlRedactParam = searchParams.get('redact') === 'true' || searchParams.get('redact') === '1'
+  const [redactPii, setRedactPii] = useState(urlRedactParam)
+  const [redactedResults, setRedactedResults] = useState(null)
+  const [redactBusy, setRedactBusy] = useState(false)
+
   useEffect(() => {
     if (isShared && token) {
       setSharedLoading(true)
-      getSharedRecording(token)
+      getSharedRecording(token, { redact: urlRedactParam })
         .then((data) => setSharedResults(data))
         .catch((err) => {
           showToast('Failed to load shared recording: ' + (err.response?.data?.detail || err.message))
         })
         .finally(() => setSharedLoading(false))
     }
-  }, [isShared, token, showToast])
+  }, [isShared, token, urlRedactParam, showToast])
 
-  // Normal job status
   const normalStatus = useJobStatus(isShared ? null : jobId)
-  const results = isShared ? sharedResults : normalStatus.results
+  const isOfflineReadOnly = Boolean(!isShared && normalStatus.isOfflineFallback)
+  const results = isShared ? sharedResults : (redactPii && redactedResults ? redactedResults : normalStatus.results)
   const isLoading = isShared ? sharedLoading : normalStatus.isLoading
   const status = isShared ? (sharedResults ? 'done' : 'loading') : normalStatus.status
   const jobError = isShared ? null : normalStatus.error
-  const isDemo = jobId?.startsWith('demo') || !!DEMO_SESSIONS[jobId]
+  const isDemo = false
+  const isVideo = results?.media_type === 'video' || /\.(mp4|mov|mkv|webm|avi)$/i.test(results?.filename || '')
+
+  const handleToggleRedactPii = async (nextVal) => {
+    setRedactPii(nextVal)
+    if (!nextVal) {
+      setRedactedResults(null)
+      return
+    }
+    if (isShared && token) {
+      try {
+        const data = await getSharedRecording(token, { redact: true })
+        setSharedResults(data)
+      } catch {
+        showToast('Failed to load redacted shared view')
+      }
+      return
+    }
+    if (jobId) {
+      setRedactBusy(true)
+      try {
+        const data = await getResults(jobId, { redact: true })
+        setRedactedResults(data)
+        const cnt = data?.pii_redaction?.counts?.total || 0
+        showToast(`PII redaction preview active (${cnt} item${cnt === 1 ? '' : 's'} masked)`)
+      } catch {
+        showToast('Could not compute PII redaction view')
+        setRedactPii(false)
+      } finally {
+        setRedactBusy(false)
+      }
+    }
+  }
+
+  const handlePushIntegration = async (provider) => {
+    if (!resolvedJobId || isShared) return
+    try {
+      const res = await pushJobToIntegration(resolvedJobId, provider)
+      showToast(res.detail || `Sent to ${provider}`)
+    } catch (err) {
+      showToast(err.response?.data?.detail || `Failed sending to ${provider}`)
+    }
+  }
+  const sharedClipBounds = useMemo(() => {
+    if (!isShared || urlStartParam === null || urlEndParam === null) return null
+    const s = Number(urlStartParam)
+    const e = Number(urlEndParam)
+    if (!isFinite(s) || !isFinite(e) || e <= s) return null
+    return { start: Math.max(0, s), end: e }
+  }, [isShared, urlStartParam, urlEndParam])
+
+  const initialTab = VALID_MAIN_TABS.has(urlTabParam) && !(isShared && urlTabParam === 'ask')
+    ? urlTabParam
+    : 'overview'
 
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
@@ -56,32 +141,63 @@ export default function PlayerPage({ isSharedView = false }) {
   const [playbackRate, setPlaybackRate] = useState(1.0)
   const [volume, setVolume] = useState(1.0)
   const [isMuted, setIsMuted] = useState(false)
-  const [activeTab, setActiveTab] = useState('overview')
+  const [activeTab, setActiveTab] = useState(initialTab)
+  const [activeLens, setActiveLens] = useState(
+    LENS_OPTIONS.some((l) => l.id === urlLensParam) ? urlLensParam : null
+  )
+  const [localLensOutputs, setLocalLensOutputs] = useState({})
+  const [generatingLens, setGeneratingLens] = useState(null)
   const [isFavorited, setIsFavorited] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
+  const [shareMenuOpen, setShareMenuOpen] = useState(false)
   const [isEditingTitle, setIsEditingTitle] = useState(false)
   const [titleText, setTitleText] = useState('')
   const [localChapters, setLocalChapters] = useState(null)
   const [localTranscript, setLocalTranscript] = useState(null)
+  const [localDensitySeries, setLocalDensitySeries] = useState(null)
   const [checkedActionItems, setCheckedActionItems] = useState({})
   const [editingChapterIdx, setEditingChapterIdx] = useState(null)
   const [chapterEditVal, setChapterEditVal] = useState('')
+  const [splittingChapterIdx, setSplittingChapterIdx] = useState(null)
+  const [chapterActionBusy, setChapterActionBusy] = useState(false)
+  const [relatedOpenCid, setRelatedOpenCid] = useState(null)
+  const [relatedByChapter, setRelatedByChapter] = useState({})
+  const [relatedLoadingCid, setRelatedLoadingCid] = useState(null)
+  const [clipModal, setClipModal] = useState({ open: false, start: 0, end: 30, format: 'audio', busy: false })
 
   // Ask AI state
   const [qaHistory, setQaHistory] = useState([])
   const [qaLoading, setQaLoading] = useState(false)
   const [qaInput, setQaInput] = useState('')
+  const [qaSpeakerFilter, setQaSpeakerFilter] = useState('')
 
   const audioRef = useRef(null)
   const exportRef = useRef(null)
-  const synthTimerRef = useRef(null)
+  const shareRef = useRef(null)
   const lastSavedProgressRef = useRef(0)
   const lastSavedTimeRef = useRef(0)
   const hasRestoredProgressRef = useRef(false)
+  const pendingSeekTimeRef = useRef(
+    urlTimeParam !== null && !isNaN(Number(urlTimeParam))
+      ? Math.max(0, Number(urlTimeParam))
+      : sharedClipBounds
+        ? sharedClipBounds.start
+        : null
+  )
 
-  // Restore saved playback position
+  // Deep-link initial ?t= or saved playback_position restore
   useEffect(() => {
-    if (results?.playback_position && !hasRestoredProgressRef.current && !isDemo) {
+    if (!results || hasRestoredProgressRef.current) return
+    const targetSeek = pendingSeekTimeRef.current
+    if (targetSeek !== null) {
+      hasRestoredProgressRef.current = true
+      setCurrentTime(targetSeek)
+      if (audioRef.current) {
+        audioRef.current.currentTime = targetSeek
+      }
+      return
+    }
+    if (results.playback_position) {
       const pos = Number(results.playback_position)
       if (pos > 0) {
         hasRestoredProgressRef.current = true
@@ -91,18 +207,34 @@ export default function PlayerPage({ isSharedView = false }) {
         }
       }
     }
-  }, [results?.playback_position, isDemo])
+  }, [results])
 
-  // Save progress on unmount
+  // Sync URL query params if ?tab= or ?lens= changes externally
   useEffect(() => {
-    return () => {
-      if (!isDemo && jobId && lastSavedProgressRef.current > 0) {
-        updateProgress(jobId, lastSavedProgressRef.current).catch(() => {})
+    if (urlTabParam && VALID_MAIN_TABS.has(urlTabParam) && !(isShared && urlTabParam === 'ask')) {
+      setActiveTab(urlTabParam)
+    }
+    if (urlLensParam && LENS_OPTIONS.some((l) => l.id === urlLensParam)) {
+      setActiveLens(urlLensParam)
+    }
+    if (urlTimeParam !== null && !isNaN(Number(urlTimeParam))) {
+      const target = Math.max(0, Number(urlTimeParam))
+      pendingSeekTimeRef.current = target
+      setCurrentTime(target)
+      if (audioRef.current && isFinite(target)) {
+        audioRef.current.currentTime = target
       }
     }
-  }, [isDemo, jobId])
+  }, [urlTabParam, urlLensParam, urlTimeParam, isShared])
 
-  // Initialize title and chapters from results
+  useEffect(() => {
+    return () => {
+      if (!isShared && jobId && lastSavedProgressRef.current > 0) {
+        updateProgress(jobId, lastSavedProgressRef.current).catch(() => { })
+      }
+    }
+  }, [isShared, jobId])
+
   useEffect(() => {
     if (results) {
       if (!titleText) {
@@ -117,40 +249,79 @@ export default function PlayerPage({ isSharedView = false }) {
       if (results.duration && !duration) {
         setDuration(results.duration)
       }
+      if (!activeLens) {
+        const persisted = results.lens
+        setActiveLens(LENS_OPTIONS.some((l) => l.id === persisted) ? persisted : 'overview')
+      }
     }
-  }, [results, titleText, localChapters, localTranscript, duration])
+  }, [results, titleText, localChapters, localTranscript, duration, activeLens])
 
-  // Synthetic timer for demo playback
-  useEffect(() => {
-    if (isDemo && isPlaying) {
-      synthTimerRef.current = setInterval(() => {
-        setCurrentTime((prev) => {
-          const maxD = duration || results?.duration || 3252
-          if (prev >= maxD) {
-            setIsPlaying(false)
-            return maxD
-          }
-          return prev + 1 * playbackRate
-        })
-      }, 1000)
-    } else {
-      if (synthTimerRef.current) clearInterval(synthTimerRef.current)
-    }
-    return () => {
-      if (synthTimerRef.current) clearInterval(synthTimerRef.current)
-    }
-  }, [isDemo, isPlaying, playbackRate, duration, results?.duration])
-
-  // Close export dropdown on click outside
   useEffect(() => {
     function handleClickOutside(e) {
       if (exportRef.current && !exportRef.current.contains(e.target)) {
         setExportOpen(false)
       }
+      if (shareRef.current && !shareRef.current.contains(e.target)) {
+        setShareMenuOpen(false)
+      }
     }
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
+
+  const resolvedLens = activeLens || results?.lens || 'overview'
+
+  const lensOutputsMap = useMemo(
+    () => ({ ...(results?.lens_outputs || {}), ...localLensOutputs }),
+    [results?.lens_outputs, localLensOutputs]
+  )
+
+  const handleSelectLens = async (nextLens) => {
+    setActiveLens(nextLens)
+    setActiveTab('overview')
+    const nextParams = new URLSearchParams(searchParams)
+    nextParams.set('lens', nextLens)
+    nextParams.set('tab', 'overview')
+    setSearchParams(nextParams, { replace: true })
+
+    if (!isShared && jobId) {
+      try {
+        await setJobLens(jobId, nextLens)
+      } catch {
+        // Ignore persistence errors if visitor/unowned
+      }
+    }
+  }
+
+  const handleSelectTab = (nextTab) => {
+    if (isShared && nextTab === 'ask') return
+    setActiveTab(nextTab)
+    const nextParams = new URLSearchParams(searchParams)
+    nextParams.set('tab', nextTab)
+    setSearchParams(nextParams, { replace: true })
+  }
+
+  const handleGenerateLens = async (lensName) => {
+    if (!jobId || isShared || generatingLens) return
+    setGeneratingLens(lensName)
+    try {
+      const envelope = await generateJobLens(jobId, lensName)
+      setLocalLensOutputs((prev) => ({
+        ...prev,
+        [lensName]: {
+          generated_by: envelope.generated_by,
+          generated_at: envelope.generated_at,
+          stale: envelope.stale,
+          items: envelope.items,
+        },
+      }))
+      showToast(`${lensName.charAt(0).toUpperCase() + lensName.slice(1)} lens generated`)
+    } catch (err) {
+      showToast('Failed to generate lens: ' + (err.response?.data?.detail || err.message))
+    } finally {
+      setGeneratingLens(null)
+    }
+  }
 
   const chapters = useMemo(
     () => localChapters || results?.chapters || [],
@@ -161,6 +332,19 @@ export default function PlayerPage({ isSharedView = false }) {
     () => localTranscript || results?.transcript || [],
     [localTranscript, results?.transcript]
   )
+
+  const speakerOptions = useMemo(() => {
+    const seen = new Set()
+    const list = []
+    for (const seg of transcript) {
+      const spk = (seg.speaker || '').trim()
+      if (spk && !seen.has(spk)) {
+        seen.add(spk)
+        list.push(spk)
+      }
+    }
+    return list
+  }, [transcript])
 
   // Audio Handlers
   const togglePlay = () => {
@@ -219,37 +403,112 @@ export default function PlayerPage({ isSharedView = false }) {
     }
   }
 
-  // Update chapter title
-  const handleChapterTitleSave = useCallback(async (idx, newTitle) => {
-    const updated = chapters.map((ch, i) => (i === idx ? { ...ch, title: newTitle } : ch))
-    setLocalChapters(updated)
-    setEditingChapterIdx(null)
+  const resolvedJobId = jobId || results?.job_id
+
+  const handleToggleRelated = useCallback(async (cid) => {
+    if (relatedOpenCid === cid) {
+      setRelatedOpenCid(null)
+      return
+    }
+    setRelatedOpenCid(cid)
+    if (!resolvedJobId || isShared || relatedByChapter[cid]) return
+    setRelatedLoadingCid(cid)
     try {
-      if (!isDemo) {
-        await updateChapters(jobId, updated)
+      const res = await getRelatedChapters(resolvedJobId, cid)
+      setRelatedByChapter((prev) => ({ ...prev, [cid]: res.related || [] }))
+    } catch {
+      setRelatedByChapter((prev) => ({ ...prev, [cid]: [] }))
+    } finally {
+      setRelatedLoadingCid(null)
+    }
+  }, [relatedOpenCid, resolvedJobId, isShared, relatedByChapter])
+
+  const applyChapterEditAction = useCallback(async (payload, successMsg) => {
+    if (!resolvedJobId || isShared) return
+    setChapterActionBusy(true)
+    try {
+      const res = await updateChapters(resolvedJobId, payload)
+      if (Array.isArray(res?.chapters)) {
+        setLocalChapters(res.chapters)
       }
-      showToast('Chapter title updated')
+      if (res?.lens_outputs && typeof res.lens_outputs === 'object') {
+        setLocalLensOutputs(res.lens_outputs)
+      }
+      if (res?.density_series && typeof res.density_series === 'object') {
+        setLocalDensitySeries(res.density_series)
+      }
+      setEditingChapterIdx(null)
+      setSplittingChapterIdx(null)
+      showToast(successMsg)
     } catch (err) {
       console.error(err)
-      showToast('Failed to save chapter edit')
+      showToast('Failed to update chapters: ' + (err.response?.data?.detail || err.message))
+    } finally {
+      setChapterActionBusy(false)
     }
-  }, [chapters, jobId, isDemo, showToast])
+  }, [resolvedJobId, isShared, showToast])
 
-  // Extract action items
-  const actionItems = useMemo(() => {
-    if (results?.action_items) return results.action_items
-    if (!transcript.length) {
-      return [
-        { id: 'act-1', task: 'Review model convergence benchmarks with infrastructure team', owner: 'Dr. Thorne', completed: true },
-        { id: 'act-2', task: 'Implement dual-write vector database caching layer', owner: 'Maya Lin', completed: false },
-        { id: 'act-3', task: 'Schedule architecture deep dive for next sprint', owner: 'Systems Team', completed: false },
-      ]
+  // Update chapter title
+  const handleChapterTitleSave = useCallback(async (idx, newTitle) => {
+    const trimmed = (newTitle || '').trim()
+    if (!trimmed) {
+      showToast('Chapter title cannot be empty')
+      return
     }
-    return [
-      { id: 'act-1', task: 'Verify audio sample rate normalization output (16kHz)', owner: 'Audio Lead', completed: true },
-      { id: 'act-2', task: 'Finalize episodic memory integration plan', owner: 'ML Architect', completed: false },
-    ]
-  }, [results?.action_items, transcript])
+    const targetCh = chapters[idx]
+    const cid = targetCh?.chapter_id || `ch-${idx}`
+    if (isDemo) {
+      setLocalChapters(chapters.map((ch, i) => (i === idx ? { ...ch, title: trimmed } : ch)))
+      setEditingChapterIdx(null)
+      return
+    }
+    await applyChapterEditAction(
+      { action: 'rename', chapter_id: cid, title: trimmed },
+      'Chapter renamed'
+    )
+  }, [chapters, isDemo, showToast, applyChapterEditAction])
+
+  const handleMergeWithNext = useCallback(async (idx) => {
+    if (idx < 0 || idx >= chapters.length - 1 || isDemo) return
+    const cid = chapters[idx]?.chapter_id || `ch-${idx}`
+    await applyChapterEditAction(
+      { action: 'merge_next', chapter_id: cid },
+      'Merged chapter with next and recomputed summary'
+    )
+  }, [chapters, isDemo, applyChapterEditAction])
+
+  const handleSplitAtSentence = useCallback(async (idx, sentenceIndex) => {
+    if (idx < 0 || idx >= chapters.length || isDemo) return
+    const cid = chapters[idx]?.chapter_id || `ch-${idx}`
+    await applyChapterEditAction(
+      { action: 'split', chapter_id: cid, sentence_index: sentenceIndex },
+      'Split chapter at sentence and recomputed summaries'
+    )
+  }, [chapters, isDemo, applyChapterEditAction])
+
+  const getChapterSentences = useCallback((ch) => {
+    const stored = Array.isArray(ch?.sentence_indices) ? ch.sentence_indices : []
+    if (stored.length > 0) {
+      return stored
+        .filter((si) => si >= 0 && si < transcript.length)
+        .map((si) => ({ idx: si, seg: transcript[si] }))
+    }
+    const start = ch?.start_time ?? ch?.start ?? 0
+    const end = ch?.end_time ?? ch?.end ?? start
+    return transcript
+      .map((seg, idx) => ({ idx, seg }))
+      .filter(({ seg }) => {
+        const mid = ((seg.start ?? 0) + (seg.end ?? seg.start ?? 0)) / 2
+        return mid >= start - 0.25 && mid <= end + 0.25
+      })
+  }, [transcript])
+
+  // Extract action items (prefer Meeting lens output if generated, else job-level action_items)
+  const actionItems = useMemo(() => {
+    const meetingItems = lensOutputsMap?.meeting?.items?.action_items
+    if (meetingItems && meetingItems.length > 0) return meetingItems
+    return results?.action_items || []
+  }, [lensOutputsMap?.meeting?.items?.action_items, results?.action_items])
 
   // Action item checkbox toggle with optimistic update and rollback
   const handleToggleActionItem = async (idx, item) => {
@@ -302,22 +561,89 @@ export default function PlayerPage({ isSharedView = false }) {
     return [...chapters].reverse().find((ch) => (ch.start_time ?? ch.start ?? 0) <= currentTime) || chapters[0]
   }, [chapters, currentTime])
 
-  // Copy share link
-  const handleShare = async () => {
+  // Copy share link (full, timestamped ?t=, or bounded clip view)
+  const handleShare = async (mode = 'full') => {
+    setShareMenuOpen(false)
+    const activeStart = Math.max(0, Math.floor(activeChapter?.start_time ?? activeChapter?.start ?? 0))
+    const activeEnd = Math.max(activeStart + 5, Math.ceil(activeChapter?.end_time ?? activeChapter?.end ?? (activeStart + 30)))
+    const baseParams = new URLSearchParams()
+    if (mode === 'timestamp') {
+      baseParams.set('t', String(Math.max(0, Math.floor(currentTime))))
+    } else if (mode === 'clip') {
+      baseParams.set('t', String(activeStart))
+      baseParams.set('start', String(activeStart))
+      baseParams.set('end', String(activeEnd))
+    }
+    if (redactPii) {
+      baseParams.set('redact', 'true')
+    }
+    const qs = baseParams.toString()
+    const suffix = qs ? `?${qs}` : ''
+
     if (isDemo || isShared) {
-      navigator.clipboard?.writeText(window.location.href)
-      showToast('Link copied to clipboard')
+      const base = window.location.origin + window.location.pathname
+      navigator.clipboard?.writeText(`${base}${suffix}`)
+      showToast(mode === 'timestamp' ? 'Timestamped share link copied!' : 'Link copied to clipboard')
       return
     }
     try {
-      showToast('Generating public share link…')
+      showToast('Generating share link...')
       const data = await shareJob(jobId)
-      const fullShareUrl = `${window.location.origin}/shared/${data.share_token}`
+      const fullShareUrl = `${window.location.origin}/shared/${data.share_token}${suffix}`
       await navigator.clipboard?.writeText(fullShareUrl)
-      showToast('Public share link copied to clipboard!')
+      showToast(
+        mode === 'clip'
+          ? 'Read-only clip link copied!'
+          : mode === 'timestamp'
+            ? 'Timestamped share link copied!'
+            : 'Public share link copied!'
+      )
     } catch {
       navigator.clipboard?.writeText(window.location.href)
       showToast('Link copied to clipboard')
+    }
+  }
+
+  const openClipModal = (startSec, endSec) => {
+    if (isShared || !resolvedJobId) return
+    const safeStart = Math.max(0, Math.floor(startSec))
+    const safeEnd = Math.max(safeStart + 1, Math.min(safeStart + 600, Math.ceil(endSec || safeStart + 30)))
+    setClipModal({
+      open: true,
+      start: safeStart,
+      end: safeEnd,
+      format: 'audio',
+      busy: false,
+    })
+  }
+
+  const handleDownloadClip = async (e) => {
+    e.preventDefault()
+    if (!resolvedJobId || clipModal.busy) return
+    const s = Number(clipModal.start)
+    const endVal = Number(clipModal.end)
+    if (!isFinite(s) || !isFinite(endVal) || s < 0 || endVal <= s) {
+      showToast('Clip end must be greater than start (>= 0)')
+      return
+    }
+    if (endVal - s > 600) {
+      showToast('Clip duration cannot exceed 10 minutes (600s)')
+      return
+    }
+    setClipModal((prev) => ({ ...prev, busy: true }))
+    try {
+      const { blob, filename } = await downloadJobClip(resolvedJobId, s, endVal, clipModal.format)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filename
+      a.click()
+      URL.revokeObjectURL(url)
+      showToast(`Downloaded clip: ${filename}`)
+      setClipModal((prev) => ({ ...prev, open: false, busy: false }))
+    } catch (err) {
+      showToast('Clip extraction failed: ' + (err.response?.data?.detail || err.message))
+      setClipModal((prev) => ({ ...prev, busy: false }))
     }
   }
 
@@ -388,7 +714,7 @@ export default function PlayerPage({ isSharedView = false }) {
           },
         ])
       } else {
-        const res = await askQuestion(jobId, questionText)
+        const res = await askQuestion(jobId, questionText, qaSpeakerFilter || null)
         setQaHistory((prev) => [
           ...prev,
           {
@@ -396,6 +722,7 @@ export default function PlayerPage({ isSharedView = false }) {
             answer: res.answer,
             citations: res.citations || [],
             confidence: res.confidence,
+            speakerFilter: res.speaker_filter,
           },
         ])
       }
@@ -417,8 +744,8 @@ export default function PlayerPage({ isSharedView = false }) {
         content = `# ${titleText}\n\n*Generated by EchoTag Audio Intelligence*\n\n## Chapters\n${chapters
           .map((c, i) => `### ${i + 1}. ${c.title}\n> ${c.summary}\n`)
           .join('\n')}\n\n## Transcript\n${transcript
-          .map((t) => `- **[${formatTime(t.start)}] ${t.speaker || 'Speaker'}:** ${t.text}`)
-          .join('\n')}`
+            .map((t) => `- **[${formatTime(t.start)}] ${t.speaker || 'Speaker'}:** ${t.text}`)
+            .join('\n')}`
       } else {
         content = transcript
           .map((t) => `[${formatTime(t.start)}] ${t.speaker || 'Speaker'}: ${t.text}`)
@@ -437,16 +764,20 @@ export default function PlayerPage({ isSharedView = false }) {
       return
     }
 
-    const downloadUrl = getExportUrl(jobId, fmt)
+    const downloadUrl = getExportUrl(resolvedJobId, fmt, {
+      shareToken: isShared ? token : null,
+      redact: redactPii,
+    })
     if (fmt === 'html') {
       window.open(downloadUrl, '_blank')
       showToast('Opened printable executive summary')
       return
     }
 
+    const ext = fmt.includes('/') ? fmt.split('/').pop() : fmt
     const a = document.createElement('a')
     a.href = downloadUrl
-    a.download = `${titleText || 'session'}.${fmt}`
+    a.download = `${titleText || 'session'}.${ext === 'chapters' ? 'txt' : ext}`
     a.click()
     showToast(`Downloaded ${fmt.toUpperCase()} export`)
   }
@@ -576,64 +907,116 @@ export default function PlayerPage({ isSharedView = false }) {
   const coverArt = results?.cover_art || '/logo-banner.png'
   const effectiveDuration = duration || results?.duration || 3252
   const progressPercent = effectiveDuration > 0 ? (currentTime / effectiveDuration) * 100 : 0
+  const densitySeries = localDensitySeries || results?.density_series || null
+
+  const handleMediaTimeUpdate = () => {
+    if (!audioRef.current) return
+    const cur = audioRef.current.currentTime
+    setCurrentTime(cur)
+    if (sharedClipBounds && cur >= sharedClipBounds.end) {
+      audioRef.current.pause()
+      setIsPlaying(false)
+      showToast('Shared clip playback ended')
+    }
+    if (jobId) {
+      const now = Date.now()
+      if (now - lastSavedTimeRef.current >= 5000 && Math.abs(cur - lastSavedProgressRef.current) >= 4) {
+        lastSavedTimeRef.current = now
+        lastSavedProgressRef.current = cur
+        updateProgress(jobId, cur).catch(() => { })
+      }
+    }
+  }
 
   return (
     <AppLayout subtitle="Studio">
-      {/* Hidden Native Audio Element (used for real backend files) */}
-      {!isDemo && (
+      {/* Media Element: Video player for video uploads, Audio element for audio/podcasts */}
+      {!isVideo && (
         <audio
           ref={audioRef}
           src={isShared && token ? getSharedAudioUrl(token) : getAudioUrl(jobId)}
-          onTimeUpdate={() => {
+          onTimeUpdate={handleMediaTimeUpdate}
+          onLoadedMetadata={() => {
             if (!audioRef.current) return
-            const cur = audioRef.current.currentTime
-            setCurrentTime(cur)
-            if (!isDemo && jobId) {
-              const now = Date.now()
-              if (now - lastSavedTimeRef.current >= 5000 && Math.abs(cur - lastSavedProgressRef.current) >= 4) {
-                lastSavedTimeRef.current = now
-                lastSavedProgressRef.current = cur
-                updateProgress(jobId, cur).catch(() => {})
-              }
+            setDuration(audioRef.current.duration)
+            if (pendingSeekTimeRef.current !== null && isFinite(pendingSeekTimeRef.current)) {
+              audioRef.current.currentTime = pendingSeekTimeRef.current
+              setCurrentTime(pendingSeekTimeRef.current)
+              pendingSeekTimeRef.current = null
             }
           }}
-          onLoadedMetadata={() => audioRef.current && setDuration(audioRef.current.duration)}
           onEnded={() => setIsPlaying(false)}
           onPlay={() => setIsPlaying(true)}
           onPause={() => {
             setIsPlaying(false)
-            if (!isDemo && jobId && audioRef.current) {
+            if (jobId && audioRef.current) {
               const cur = audioRef.current.currentTime
               lastSavedProgressRef.current = cur
-              updateProgress(jobId, cur).catch(() => {})
+              updateProgress(jobId, cur).catch(() => { })
             }
           }}
         />
       )}
 
       <div className="flex flex-col w-full pb-48">
-        {/* ── Top Audio Album & Hero Section (from Stitch) ────────── */}
+        {isOfflineReadOnly && (
+          <div className="mx-4 sm:mx-6 mt-2 px-4 py-2 rounded-xl bg-amber-500/15 border border-amber-400/35 text-amber-200 text-xs font-semibold flex items-center gap-2">
+            <span className="material-symbols-outlined text-[16px]">offline_pin</span>
+            Offline Cached View (Read-Only) — Audio/video playback and AI mutations are paused until reconnected.
+          </div>
+        )}
+        {/* ── Top Media & Hero Section ──────────────────────────── */}
         <section className="relative px-4 sm:px-6 pt-4 pb-6 overflow-hidden">
-          {/* Ambient back-glow orbs */}
           <div className="absolute -top-12 -left-12 w-64 h-64 bg-primary/10 rounded-full blur-3xl pointer-events-none" />
           <div className="absolute top-20 right-0 w-48 h-48 bg-secondary/10 rounded-full blur-3xl pointer-events-none" />
 
           <div className="flex flex-col sm:flex-row sm:items-end gap-6 relative z-10">
-            {/* Generative Computational Artwork */}
-            <div className="relative group w-48 h-48 sm:w-44 sm:h-44 flex-shrink-0 rounded-xl overflow-hidden shadow-2xl bg-surface-container-high border border-outline-variant/30">
-              <img
-                src={coverArt}
-                alt="Session Artwork"
-                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-surface-container-lowest/80 via-transparent to-transparent" />
-              <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-lowest/90 backdrop-blur-md border border-outline-variant/30">
-                <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse" />
-                <span className="font-code-sm text-code-sm text-secondary tracking-widest uppercase font-semibold">
-                  {results?.sample_rate || '16kHz Master'}
-                </span>
+            {isVideo ? (
+              <div className="relative w-full sm:w-80 aspect-video flex-shrink-0 rounded-xl overflow-hidden shadow-2xl bg-black border border-outline-variant/30">
+                <video
+                  ref={audioRef}
+                  src={isShared && token ? getSharedAudioUrl(token) : getAudioUrl(jobId)}
+                  controls
+                  playsInline
+                  className="w-full h-full object-contain"
+                  onTimeUpdate={handleMediaTimeUpdate}
+                  onLoadedMetadata={() => {
+                    if (!audioRef.current) return
+                    setDuration(audioRef.current.duration)
+                    if (pendingSeekTimeRef.current !== null && isFinite(pendingSeekTimeRef.current)) {
+                      audioRef.current.currentTime = pendingSeekTimeRef.current
+                      setCurrentTime(pendingSeekTimeRef.current)
+                      pendingSeekTimeRef.current = null
+                    }
+                  }}
+                  onEnded={() => setIsPlaying(false)}
+                  onPlay={() => setIsPlaying(true)}
+                  onPause={() => {
+                    setIsPlaying(false)
+                    if (jobId && audioRef.current) {
+                      const cur = audioRef.current.currentTime
+                      lastSavedProgressRef.current = cur
+                      updateProgress(jobId, cur).catch(() => { })
+                    }
+                  }}
+                />
               </div>
-            </div>
+            ) : (
+              <div className="relative group w-48 h-48 sm:w-44 sm:h-44 flex-shrink-0 rounded-xl overflow-hidden shadow-2xl bg-surface-container-high border border-outline-variant/30">
+                <img
+                  src={coverArt}
+                  alt="Session Artwork"
+                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-surface-container-lowest/80 via-transparent to-transparent" />
+                <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-lowest/90 backdrop-blur-md border border-outline-variant/30">
+                  <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse" />
+                  <span className="font-code-sm text-code-sm text-secondary tracking-widest uppercase font-semibold">
+                    {results?.sample_rate || '16kHz Master'}
+                  </span>
+                </div>
+              </div>
+            )}
 
             {/* Title & Executive Metadata */}
             <div className="flex flex-col w-full text-left">
@@ -696,11 +1079,20 @@ export default function PlayerPage({ isSharedView = false }) {
                 <span>•</span>
                 <span className="font-code-sm text-code-sm text-on-surface font-medium">{formatTime(effectiveDuration)}</span>
                 <span>•</span>
-                <span>{results?.speakers_count || 2} speaker turns</span>
+                <span>
+                  {results?.speakers_count || speakerOptions.length || 2}{' '}
+                  {results?.diarization_mode === 'neural_diarization' ? 'Neural speakers' : 'Speaker turns'}
+                </span>
                 <span>•</span>
                 <span className="text-primary font-semibold">
                   {chapters.length === 1 ? '1 chapter' : `${chapters.length} chapters`}
                 </span>
+                {results?.diarization_notice && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono text-[10px]">
+                    <span className="material-symbols-outlined text-[12px]">info</span>
+                    {results.diarization_notice}
+                  </span>
+                )}
                 {results?.language && (
                   <>
                     <span>•</span>
@@ -736,23 +1128,66 @@ export default function PlayerPage({ isSharedView = false }) {
                   setIsFavorited(!isFavorited)
                   showToast(!isFavorited ? 'Saved to Favorites' : 'Removed from Favorites')
                 }}
-                className={`w-10 h-10 flex items-center justify-center rounded-full bg-surface-container transition-all active:scale-90 ${
-                  isFavorited ? 'text-secondary shadow-md' : 'text-on-surface-variant hover:text-on-surface'
-                }`}
+                className={`w-10 h-10 flex items-center justify-center rounded-full bg-surface-container transition-all active:scale-90 ${isFavorited ? 'text-secondary shadow-md' : 'text-on-surface-variant hover:text-on-surface'
+                  }`}
               >
                 <span className="material-symbols-outlined text-[22px]">
                   {isFavorited ? 'favorite' : 'favorite_border'}
                 </span>
               </button>
 
-              {/* Share */}
-              <button
-                aria-label="Share"
-                onClick={handleShare}
-                className="w-10 h-10 flex items-center justify-center rounded-full bg-surface-container text-on-surface-variant hover:text-on-surface active:scale-90 transition-all"
-              >
-                <span className="material-symbols-outlined text-[22px]">share</span>
-              </button>
+              {/* Share Menu (Full, Timestamped ?t=, Clip View) */}
+              <div className="relative" ref={shareRef}>
+                <button
+                  aria-label="Share"
+                  onClick={() => setShareMenuOpen((prev) => !prev)}
+                  className="w-10 h-10 flex items-center justify-center rounded-full bg-surface-container text-on-surface-variant hover:text-on-surface active:scale-90 transition-all"
+                  title="Share link options"
+                >
+                  <span className="material-symbols-outlined text-[22px]">share</span>
+                </button>
+                {shareMenuOpen && (
+                  <div className="absolute left-0 top-12 w-64 rounded-xl bg-surface-container-highest/95 backdrop-blur-xl border border-outline-variant/30 shadow-2xl p-1.5 z-40 flex flex-col gap-0.5">
+                    {!isShared && (
+                      <label className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-on-surface hover:bg-surface-container-high cursor-pointer border-b border-outline-variant/20 mb-0.5">
+                        <input
+                          type="checkbox"
+                          checked={redactPii}
+                          onChange={(e) => handleToggleRedactPii(e.target.checked)}
+                          className="accent-secondary"
+                        />
+                        <span>Redact PII in shared link</span>
+                      </label>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleShare('full')}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-on-surface hover:bg-surface-container-high text-left"
+                    >
+                      <span className="material-symbols-outlined text-[15px] text-primary">link</span>
+                      <span>Copy Full Recording Link</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleShare('timestamp')}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-on-surface hover:bg-surface-container-high text-left"
+                    >
+                      <span className="material-symbols-outlined text-[15px] text-secondary">schedule</span>
+                      <span>Copy Link at {formatTime(currentTime)}</span>
+                    </button>
+                    {activeChapter && (
+                      <button
+                        type="button"
+                        onClick={() => handleShare('clip')}
+                        className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-on-surface hover:bg-surface-container-high text-left"
+                      >
+                        <span className="material-symbols-outlined text-[15px] text-secondary">content_cut</span>
+                        <span>Copy Active Chapter Clip</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Export Dropdown & Options */}
@@ -768,24 +1203,42 @@ export default function PlayerPage({ isSharedView = false }) {
               </button>
 
               {exportOpen && (
-                <div className="absolute right-0 top-12 w-48 rounded-xl bg-surface-container-highest/95 backdrop-blur-xl border border-outline-variant/30 shadow-2xl p-1.5 z-40 flex flex-col gap-0.5">
-                  {[
-                    { label: 'Printable Notes (HTML/PDF)', fmt: 'html', icon: 'picture_as_pdf' },
-                    { label: 'Markdown Notes (MD)', fmt: 'md', icon: 'markdown' },
-                    { label: 'Subtitles (SRT)', fmt: 'srt', icon: 'subtitles' },
-                    { label: 'WebVTT (VTT)', fmt: 'vtt', icon: 'closed_caption' },
-                    { label: 'Timestamped TXT', fmt: 'txt', icon: 'description' },
-                    { label: 'Full JSON Data', fmt: 'json', icon: 'code' },
-                  ].map((item) => (
-                    <button
-                      key={item.fmt}
-                      onClick={() => handleExportDownload(item.fmt)}
-                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-body-sm text-on-surface hover:bg-surface-container-high transition-colors text-left"
-                    >
-                      <span className="material-symbols-outlined text-[16px] text-primary">{item.icon}</span>
-                      <span>{item.label}</span>
-                    </button>
-                  ))}
+                <div className="absolute right-0 top-12 w-64 rounded-xl bg-surface-container-highest/95 backdrop-blur-xl border border-outline-variant/30 shadow-2xl p-1.5 z-40 flex flex-col gap-0.5">
+                  {(() => {
+                    const byLens = {
+                      overview: [
+                        { label: 'Printable Report (HTML/PDF)', fmt: 'html', icon: 'picture_as_pdf' },
+                        { label: 'Markdown Summary (.md)', fmt: 'md', icon: 'markdown' },
+                        { label: 'Subtitles (.srt)', fmt: 'srt', icon: 'subtitles' },
+                        { label: 'WebVTT (.vtt)', fmt: 'vtt', icon: 'closed_caption' },
+                        { label: 'Timestamped Text (.txt)', fmt: 'txt', icon: 'description' },
+                        { label: 'Full JSON Data (.json)', fmt: 'json', icon: 'code' },
+                      ],
+                      study: [
+                        { label: 'Word Study Report (.docx)', fmt: 'docx', icon: 'article' },
+                        { label: 'PowerPoint Slides (.pptx)', fmt: 'pptx', icon: 'slideshow' },
+                      ],
+                      meeting: [
+                        { label: 'Meeting Minutes (.docx)', fmt: 'meeting/docx', icon: 'assignment' },
+                        { label: 'Meeting Minutes (.md)', fmt: 'meeting/md', icon: 'markdown' },
+                      ],
+                      podcast: [
+                        { label: 'Show Notes (.md)', fmt: 'podcast/md', icon: 'podcasts' },
+                        { label: 'Plain Chapter List (.txt)', fmt: 'podcast/chapters', icon: 'format_list_numbered' },
+                      ],
+                    }
+                    const items = byLens[resolvedLens] || byLens.overview
+                    return items.map((item) => (
+                      <button
+                        key={item.fmt}
+                        onClick={() => handleExportDownload(item.fmt)}
+                        className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-body-sm text-on-surface hover:bg-surface-container-high transition-colors text-left"
+                      >
+                        <span className="material-symbols-outlined text-[16px] text-primary">{item.icon}</span>
+                        <span>{item.label}</span>
+                      </button>
+                    ))
+                  })()}
                 </div>
               )}
             </div>
@@ -800,6 +1253,23 @@ export default function PlayerPage({ isSharedView = false }) {
               </span>
               <span>{formatTime(effectiveDuration)}</span>
             </div>
+
+            {/* Shared Clip Banner */}
+            {sharedClipBounds && (
+              <div className="mb-1 px-3 py-1.5 rounded-lg bg-secondary/15 border border-secondary/30 flex items-center justify-between text-xs text-secondary font-mono">
+                <span className="flex items-center gap-1.5 font-bold">
+                  <span className="material-symbols-outlined text-[15px]">content_cut</span>
+                  Read-Only Clip View: {formatTime(sharedClipBounds.start)} — {formatTime(sharedClipBounds.end)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleSeek(sharedClipBounds.start)}
+                  className="underline font-sans text-[11px] font-bold"
+                >
+                  Replay Clip
+                </button>
+              </div>
+            )}
 
             {/* Scrubber Track */}
             <div
@@ -827,6 +1297,55 @@ export default function PlayerPage({ isSharedView = false }) {
                 )
               })}
             </div>
+
+            {/* Density Heatmap Strip & Legend */}
+            {Array.isArray(densitySeries?.windows) && densitySeries.windows.length > 0 && (
+              <div className="flex flex-col gap-1.5 pt-1">
+                <div className="w-full h-2.5 rounded-full overflow-hidden flex gap-px bg-surface-container-lowest border border-outline-variant/20">
+                  {densitySeries.windows.map((win) => {
+                    const score = Number(win.score || 0)
+                    const colorClass =
+                      score >= 80
+                        ? 'bg-secondary'
+                        : score >= 55
+                          ? 'bg-primary'
+                          : score >= 30
+                            ? 'bg-primary/45'
+                            : 'bg-surface-container-highest'
+                    return (
+                      <button
+                        key={win.index}
+                        type="button"
+                        onClick={() => handleSeek(win.start)}
+                        style={{ flex: Math.max(1, (win.end - win.start)) }}
+                        className={`h-full ${colorClass} hover:opacity-80 transition-opacity`}
+                        title={`${win.time_formatted} — ${win.chapter_title || 'Segment'} (Density ${score}%)`}
+                        aria-label={`Seek to ${win.time_formatted} density ${score}%`}
+                      />
+                    )
+                  })}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-on-surface-variant">
+                  <div className="flex items-center gap-2 font-mono">
+                    <span>Density Heatmap:</span>
+                    <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-surface-container-highest" />Low</span>
+                    <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-primary/45" />Mid</span>
+                    <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-primary" />High</span>
+                    <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-secondary" />Peak</span>
+                  </div>
+                  {densitySeries.peak && (
+                    <button
+                      type="button"
+                      onClick={() => handleSeek(densitySeries.peak.start)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary/15 text-secondary border border-secondary/30 font-mono font-bold hover:bg-secondary/25 transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[12px]">local_fire_department</span>
+                      Jump to Peak ({densitySeries.peak.time_formatted})
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Quick Transport Buttons */}
             <div className="flex flex-wrap items-center justify-between pt-2 gap-2">
@@ -866,17 +1385,27 @@ export default function PlayerPage({ isSharedView = false }) {
                 />
               </div>
 
-              {/* Playback speed selector */}
-              <div className="flex items-center gap-1">
+              {/* Playback speed selector & Clip This */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {!isShared && (
+                  <button
+                    type="button"
+                    onClick={() => openClipModal(currentTime, Math.min(effectiveDuration, currentTime + 30))}
+                    className="px-2.5 py-1 rounded-lg bg-secondary/15 hover:bg-secondary/25 text-secondary border border-secondary/30 text-[11px] font-bold flex items-center gap-1 mr-1 transition-colors"
+                    title="Export audio or video clip starting here (max 10 min)"
+                  >
+                    <span className="material-symbols-outlined text-[14px]">content_cut</span>
+                    Clip this
+                  </button>
+                )}
                 {[0.75, 1.0, 1.25, 1.5, 2.0].map((rate) => (
                   <button
                     key={rate}
                     onClick={() => handleSpeedChange(rate)}
-                    className={`px-2 py-0.5 rounded text-[11px] font-code-sm transition-colors ${
-                      playbackRate === rate
-                        ? 'bg-primary text-on-primary font-bold'
-                        : 'bg-surface-container-high text-on-surface-variant hover:text-on-surface'
-                    }`}
+                    className={`px-2 py-0.5 rounded text-[11px] font-code-sm transition-colors ${playbackRate === rate
+                      ? 'bg-primary text-on-primary font-bold'
+                      : 'bg-surface-container-high text-on-surface-variant hover:text-on-surface'
+                      }`}
                   >
                     {rate}x
                   </button>
@@ -886,142 +1415,130 @@ export default function PlayerPage({ isSharedView = false }) {
           </div>
         </section>
 
-        {/* ── Sticky Segment Tabs (Stitch Style) ─────────────────── */}
-        <div className="sticky top-16 z-30 bg-surface-container-lowest/95 backdrop-blur-md px-4 sm:px-6 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar border-y border-outline-variant/20 shadow-[0_4px_16px_rgba(0,0,0,0.6)]">
-          {[
-            { id: 'overview', label: 'Overview' },
-            { id: 'chapters', label: `Chapters (${chapters.length})` },
-            { id: 'transcript', label: 'Transcript' },
-            { id: 'analytics', label: 'Analytics 📊' },
-            { id: 'ask', label: 'Ask AI ✦' },
-            { id: 'actions', label: `Action Items (${actionItems.length})` },
-            { id: 'raw', label: 'Raw Data' },
-          ].map((tab) => {
-            const isActive = activeTab === tab.id
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-4 py-1.5 rounded-full font-label-md text-label-md whitespace-nowrap transition-all ${
-                  isActive
+        {/* ── Lens Selector & Sticky Main Tabs (Zero Emojis) ───── */}
+        <div className="sticky top-16 z-30 bg-surface-container-lowest/95 backdrop-blur-md px-4 sm:px-6 py-2.5 flex flex-col gap-2.5 border-y border-outline-variant/20 shadow-[0_4px_16px_rgba(0,0,0,0.6)]">
+          {/* Segmented Lens Switcher */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center p-1 rounded-xl bg-surface-container border border-outline-variant/30 overflow-x-auto no-scrollbar max-w-full">
+              {LENS_OPTIONS.map((opt) => {
+                const isSelected = resolvedLens === opt.id
+                const isSuggested = results?.suggested_lens === opt.id && opt.id !== 'overview'
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleSelectLens(opt.id)}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 ${isSelected
+                      ? 'bg-primary text-on-primary shadow'
+                      : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                  >
+                    <span>{opt.label}</span>
+                    {isSuggested && (
+                      <span
+                        className={`px-1.5 py-0.2 rounded text-[9px] font-mono uppercase ${isSelected
+                          ? 'bg-surface/20 text-on-primary'
+                          : 'bg-secondary/20 text-secondary border border-secondary/30'
+                          }`}
+                      >
+                        Suggested
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* 6 Main Tabs (Ask excluded in shared read-only links) */}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+            {[
+              { id: 'overview', label: 'Overview' },
+              { id: 'chapters', label: `Chapters (${chapters.length})` },
+              { id: 'transcript', label: 'Transcript' },
+              ...(!isShared ? [{ id: 'ask', label: 'Ask' }] : []),
+              { id: 'analytics', label: 'Analytics' },
+              { id: 'export', label: 'Export' },
+            ].map((tab) => {
+              const isActive = activeTab === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => handleSelectTab(tab.id)}
+                  className={`px-4 py-1.5 rounded-full font-label-md text-label-md whitespace-nowrap transition-all ${isActive
                     ? 'bg-on-surface text-surface font-bold shadow-md'
                     : 'bg-surface-container-high text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                {tab.label}
-              </button>
-            )
-          })}
+                    }`}
+                >
+                  {tab.label}
+                </button>
+              )
+            })}
+          </div>
         </div>
 
         {/* ── Tab Content Container ──────────────────────────────── */}
         <div className="px-4 sm:px-6 flex flex-col gap-6 mt-6">
-          {/* 1. OVERVIEW TAB */}
+          {/* 1. OVERVIEW TAB (Renders Active Lens: Overview | Study | Meeting | Podcast) */}
           {activeTab === 'overview' && (
-            <div className="flex flex-col gap-4">
-              {/* Highlight Clip Banner */}
-              <div className="p-4 rounded-xl bg-gradient-to-r from-primary-container/20 via-surface-container to-secondary-container/20 border border-primary/30 flex items-center justify-between gap-3 shadow-lg">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-primary/20 flex items-center justify-center text-primary shrink-0">
-                    <span className="material-symbols-outlined text-[22px]">auto_videocam</span>
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="font-headline-sm text-headline-sm text-on-surface font-bold">
-                      Smart Highlight Takeaway Clip
-                    </span>
-                    <span className="font-body-sm text-body-sm text-on-surface-variant">
-                      AI-ranked highest density segment • 60s briefing
-                    </span>
-                  </div>
-                </div>
-                <button
-                  onClick={() => {
-                    handleSeek(results?.highlight_clip?.start_time || chapters[0]?.start_time || 0)
-                    if (!isPlaying) togglePlay()
-                    showToast('Playing highlight segment')
-                  }}
-                  className="px-4 py-2 rounded-full bg-secondary text-on-secondary font-label-md text-label-md font-bold shadow-md hover:scale-105 active:scale-95 transition-all flex items-center gap-1.5 shrink-0"
-                >
-                  <span className="material-symbols-outlined text-[18px]">play_arrow</span>
-                  Play Highlight
-                </button>
-              </div>
+            <>
+              {resolvedLens === 'overview' && (
+                <OverviewLensView
+                  jobId={resolvedJobId}
+                  results={{ ...results, lens: resolvedLens }}
+                  chapters={chapters}
+                  activeChapter={activeChapter}
+                  actionItems={actionItems}
+                  checkedActionItems={checkedActionItems}
+                  isPlaying={isPlaying}
+                  togglePlay={togglePlay}
+                  onSeek={handleSeek}
+                  onOpenMeetingLens={() => handleSelectLens('meeting')}
+                  isShared={isShared}
+                  showToast={showToast}
+                />
+              )}
 
-              {/* Executive Synthesis Card */}
-              <div className="p-5 sm:p-6 rounded-2xl bg-surface-container relative overflow-hidden shadow-xl border border-outline-variant/30">
-                <div className="absolute -right-6 -bottom-6 w-40 h-40 bg-primary/15 rounded-full blur-3xl pointer-events-none" />
-                <div className="flex items-center gap-2 mb-3">
-                  <span className="material-symbols-outlined text-[20px] text-primary">auto_awesome</span>
-                  <span className="font-label-sm text-label-sm uppercase tracking-wider text-primary font-bold">
-                    Executive Synthesis
-                  </span>
-                </div>
-                <p className="font-body-md text-body-md text-on-surface leading-relaxed">
-                  {results?.summary || chapters[0]?.summary ||
-                    'Comprehensive multi-speaker recording with semantic chapter transitions and topical summaries automatically derived via neural speech representation.'}
-                </p>
-                {activeChapter && (
-                  <div className="mt-4 pt-3 border-t border-outline-variant/20 flex items-center justify-between">
-                    <span className="font-label-sm text-label-sm text-on-surface-variant">
-                      Active Section: <strong className="text-secondary">{activeChapter.title}</strong>
-                    </span>
-                    <button
-                      onClick={() => handleSeek(activeChapter.start_time ?? activeChapter.start ?? 0)}
-                      className="font-code-sm text-code-sm text-secondary hover:underline"
-                    >
-                      {formatTime(activeChapter.start_time ?? activeChapter.start ?? 0)}
-                    </button>
-                  </div>
-                )}
-              </div>
+              {resolvedLens === 'study' && (
+                <StudyLensView
+                  title={titleText || results?.title || 'Media Study Notes'}
+                  lensOutput={lensOutputsMap.study}
+                  legacyStudyGuide={results?.study_guide}
+                  chapters={chapters}
+                  isGenerating={generatingLens === 'study'}
+                  isShared={isShared}
+                  onGenerate={() => handleGenerateLens('study')}
+                  onSeek={handleSeek}
+                  onDownloadFormat={handleExportDownload}
+                  onCopySuccess={showToast}
+                />
+              )}
 
-              {/* Quick Metrics Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/20 flex flex-col justify-between">
-                  <div className="flex items-center justify-between text-on-surface-variant mb-2">
-                    <span className="font-label-sm text-label-sm uppercase font-semibold">Pace</span>
-                    <span className="material-symbols-outlined text-[18px] text-tertiary">speed</span>
-                  </div>
-                  <span className="font-headline-md text-headline-md font-bold text-on-surface">
-                    148 <span className="font-body-sm text-body-sm text-on-surface-variant font-normal">WPM</span>
-                  </span>
-                  <span className="font-code-sm text-code-sm text-tertiary mt-1">Articulate</span>
-                </div>
+              {resolvedLens === 'meeting' && (
+                <MeetingLensView
+                  lensOutput={lensOutputsMap.meeting}
+                  fallbackActionItems={results?.action_items || []}
+                  checkedActionItems={checkedActionItems}
+                  isGenerating={generatingLens === 'meeting'}
+                  isShared={isShared}
+                  onGenerate={() => handleGenerateLens('meeting')}
+                  onToggleActionItem={handleToggleActionItem}
+                  onSeek={handleSeek}
+                  onCopySuccess={showToast}
+                />
+              )}
 
-                <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/20 flex flex-col justify-between">
-                  <div className="flex items-center justify-between text-on-surface-variant mb-2">
-                    <span className="font-label-sm text-label-sm uppercase font-semibold">Chapters</span>
-                    <span className="material-symbols-outlined text-[18px] text-secondary">segment</span>
-                  </div>
-                  <span className="font-headline-md text-headline-md font-bold text-on-surface">
-                    {chapters.length} <span className="font-body-sm text-body-sm text-on-surface-variant font-normal">Topics</span>
-                  </span>
-                  <span className="font-code-sm text-code-sm text-secondary mt-1">AI Partitioned</span>
-                </div>
-
-                <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/20 flex flex-col justify-between">
-                  <div className="flex items-center justify-between text-on-surface-variant mb-2">
-                    <span className="font-label-sm text-label-sm uppercase font-semibold">Speakers</span>
-                    <span className="material-symbols-outlined text-[18px] text-primary">record_voice_over</span>
-                  </div>
-                  <span className="font-headline-md text-headline-md font-bold text-on-surface">
-                    {results?.speakers_count || 2} <span className="font-body-sm text-body-sm text-on-surface-variant font-normal">Voices</span>
-                  </span>
-                  <span className="font-code-sm text-code-sm text-primary mt-1">Speaker Turns</span>
-                </div>
-
-                <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/20 flex flex-col justify-between">
-                  <div className="flex items-center justify-between text-on-surface-variant mb-2">
-                    <span className="font-label-sm text-label-sm uppercase font-semibold">Density</span>
-                    <span className="material-symbols-outlined text-[18px] text-secondary">insights</span>
-                  </div>
-                  <span className="font-headline-md text-headline-md font-bold text-on-surface">
-                    94% <span className="font-body-sm text-body-sm text-on-surface-variant font-normal">Score</span>
-                  </span>
-                  <span className="font-code-sm text-code-sm text-secondary mt-1">High Focus</span>
-                </div>
-              </div>
-            </div>
+              {resolvedLens === 'podcast' && (
+                <PodcastLensView
+                  lensOutput={lensOutputsMap.podcast}
+                  isGenerating={generatingLens === 'podcast'}
+                  isShared={isShared}
+                  onGenerate={() => handleGenerateLens('podcast')}
+                  onSeek={handleSeek}
+                  onCopySuccess={showToast}
+                />
+              )}
+            </>
           )}
 
           {/* 2. CHAPTERS TAB */}
@@ -1040,75 +1557,292 @@ export default function PlayerPage({ isSharedView = false }) {
                 {chapters.map((ch, idx) => {
                   const start = ch.start_time ?? ch.start ?? 0
                   const end = ch.end_time ?? ch.end ?? 0
+                  const cid = ch.chapter_id || `ch-${idx}`
                   const isCurrent = (activeChapter?.title === ch.title)
                   const isEditing = editingChapterIdx === idx
+                  const isSplitting = splittingChapterIdx === idx
+                  const chapterSentences = isSplitting ? getChapterSentences(ch) : []
+                  const thumbUrl = resolvedJobId
+                    ? getChapterThumbnailUrl(resolvedJobId, cid, { shareToken: isShared ? token : null })
+                    : null
 
                   return (
                     <div
-                      key={idx}
-                      onClick={() => !isEditing && handleSeek(start)}
-                      className={`p-4 rounded-xl transition-all cursor-pointer border ${
-                        isCurrent
-                          ? 'bg-surface-container-high border-secondary shadow-[0_0_20px_rgba(83,224,118,0.25)]'
-                          : 'bg-surface-container border-outline-variant/20 hover:bg-surface-container-high/80'
-                      }`}
+                      key={cid}
+                      onClick={() => !isEditing && !isSplitting && handleSeek(start)}
+                      className={`p-4 rounded-xl transition-all cursor-pointer border ${isCurrent
+                        ? 'bg-surface-container-high border-secondary shadow-[0_0_20px_rgba(83,224,118,0.25)]'
+                        : 'bg-surface-container border-outline-variant/20 hover:bg-surface-container-high/80'
+                        }`}
                     >
-                      <div className="flex items-center justify-between gap-3 mb-2">
-                        <div className="flex items-center gap-2">
-                          <span className={`font-mono text-xs font-bold px-2 py-0.5 rounded-full ${
-                            isCurrent ? 'bg-secondary text-on-secondary' : 'bg-surface-container-highest text-primary'
-                          }`}>
-                            #{idx + 1}
-                          </span>
-                          <span className="font-code-sm text-code-sm text-on-surface-variant">
-                            {formatTime(start)} — {formatTime(end)}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          {ch.density_score && (
-                            <span className="font-code-sm text-code-sm px-2 py-0.5 rounded-full bg-secondary/15 text-secondary">
-                              {ch.density_score}% density
-                            </span>
+                      <div className="flex flex-col sm:flex-row gap-3.5 items-start">
+                        {thumbUrl && (
+                          <div className="w-full sm:w-36 h-24 sm:h-20 rounded-lg overflow-hidden bg-surface-container-highest border border-outline-variant/25 shrink-0">
+                            <img
+                              src={thumbUrl}
+                              alt={ch.title || `Chapter ${idx + 1}`}
+                              onError={(e) => { e.currentTarget.parentElement.style.display = 'none' }}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        )}
+
+                        <div className="flex flex-col flex-1 min-w-0 w-full">
+                          <div className="flex items-center justify-between gap-3 mb-2">
+                            <div className="flex items-center gap-2">
+                              <span className={`font-mono text-xs font-bold px-2 py-0.5 rounded-full ${isCurrent ? 'bg-secondary text-on-secondary' : 'bg-surface-container-highest text-primary'
+                                }`}>
+                                #{idx + 1}
+                              </span>
+                              <span className="font-code-sm text-code-sm text-on-surface-variant">
+                                {formatTime(start)} — {formatTime(end)}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              {ch.density_score && (
+                                <span className="font-code-sm text-code-sm px-2 py-0.5 rounded-full bg-secondary/15 text-secondary">
+                                  {ch.density_score}% density
+                                </span>
+                              )}
+                              {!isShared && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={chapterActionBusy}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      setSplittingChapterIdx(null)
+                                      setEditingChapterIdx(idx)
+                                      setChapterEditVal(ch.title)
+                                    }}
+                                    className="p-1 text-on-surface-variant hover:text-primary transition-colors rounded hover:bg-surface-container-highest"
+                                    title="Rename chapter"
+                                  >
+                                    <span className="material-symbols-outlined text-[16px]">edit</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={chapterActionBusy}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      setEditingChapterIdx(null)
+                                      setSplittingChapterIdx(isSplitting ? null : idx)
+                                    }}
+                                    className={`p-1 transition-colors rounded hover:bg-surface-container-highest ${isSplitting ? 'text-secondary bg-secondary/10' : 'text-on-surface-variant hover:text-secondary'
+                                      }`}
+                                    title="Split chapter at a transcript sentence"
+                                  >
+                                    <span className="material-symbols-outlined text-[16px]">call_split</span>
+                                  </button>
+                                  {idx < chapters.length - 1 && (
+                                    <button
+                                      type="button"
+                                      disabled={chapterActionBusy}
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        handleMergeWithNext(idx)
+                                      }}
+                                      className="p-1 text-on-surface-variant hover:text-primary transition-colors rounded hover:bg-surface-container-highest"
+                                      title="Merge with next chapter"
+                                    >
+                                      <span className="material-symbols-outlined text-[16px]">merge</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      openClipModal(start, end)
+                                    }}
+                                    className="px-2 py-0.5 rounded text-[11px] font-bold bg-secondary/15 text-secondary hover:bg-secondary/25 flex items-center gap-1 transition-colors"
+                                    title="Clip this chapter (max 10 min)"
+                                  >
+                                    <span className="material-symbols-outlined text-[13px]">content_cut</span>
+                                    Clip this
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      handleToggleRelated(cid)
+                                    }}
+                                    className={`px-2 py-0.5 rounded text-[11px] font-bold flex items-center gap-1 transition-colors ${relatedOpenCid === cid
+                                      ? 'bg-primary text-on-primary'
+                                      : 'bg-surface-container-highest text-on-surface-variant hover:text-primary'
+                                      }`}
+                                    title="Find related chapters across other recordings"
+                                  >
+                                    <span className="material-symbols-outlined text-[14px]">hub</span>
+                                    Related
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+
+                          {isEditing ? (
+                            <div className="flex items-center gap-2 my-1" onClick={(e) => e.stopPropagation()}>
+                              <input
+                                type="text"
+                                value={chapterEditVal}
+                                onChange={(e) => setChapterEditVal(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') handleChapterTitleSave(idx, chapterEditVal)
+                                  if (e.key === 'Escape') setEditingChapterIdx(null)
+                                }}
+                                className="flex-1 bg-surface-container-lowest px-2.5 py-1 rounded text-sm text-on-surface border border-primary/50"
+                                autoFocus
+                              />
+                              <button
+                                type="button"
+                                disabled={chapterActionBusy}
+                                onClick={() => handleChapterTitleSave(idx, chapterEditVal)}
+                                className="px-2.5 py-1 rounded bg-secondary text-on-secondary text-xs font-bold"
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingChapterIdx(null)}
+                                className="px-2 py-1 rounded bg-surface-container-highest text-on-surface-variant text-xs"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <h3 className="font-headline-sm text-headline-sm text-on-surface font-bold mb-1">
+                              {ch.title}
+                            </h3>
                           )}
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setEditingChapterIdx(idx)
-                              setChapterEditVal(ch.title)
-                            }}
-                            className="p-1 text-on-surface-variant hover:text-primary transition-colors"
-                            title="Edit title"
-                          >
-                            <span className="material-symbols-outlined text-[16px]">edit</span>
-                          </button>
+
+                          <p className="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
+                            {ch.summary}
+                          </p>
+
+                          {/* Clickable Entity Chips */}
+                          {Array.isArray(ch.entities) && ch.entities.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 mt-2.5" onClick={(e) => e.stopPropagation()}>
+                              {ch.entities.slice(0, 8).map((ent, eIdx) => (
+                                <button
+                                  key={`${ent.type}-${ent.value}-${eIdx}`}
+                                  type="button"
+                                  onClick={() =>
+                                    navigate(`/entities?type=${encodeURIComponent(ent.type)}&value=${encodeURIComponent(ent.value)}`)
+                                  }
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 hover:bg-primary/20 border border-primary/25 text-[11px] text-on-surface transition-colors"
+                                  title={`${ent.type}: ${ent.value} (${ent.time_formatted || ''})`}
+                                >
+                                  <span className="text-[9px] font-mono uppercase text-primary font-bold">
+                                    {ent.type}
+                                  </span>
+                                  <span className="font-medium">{ent.value}</span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Related Chapters Panel */}
+                          {!isShared && relatedOpenCid === cid && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="mt-3 p-3 rounded-lg bg-surface-container-lowest border border-primary/30 flex flex-col gap-2"
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs font-bold text-primary flex items-center gap-1">
+                                  <span className="material-symbols-outlined text-[15px]">hub</span>
+                                  Related Chapters Across Your Recordings
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setRelatedOpenCid(null)}
+                                  className="text-xs text-on-surface-variant hover:text-on-surface"
+                                >
+                                  Close
+                                </button>
+                              </div>
+                              {relatedLoadingCid === cid ? (
+                                <span className="text-xs text-on-surface-variant">Scanning recordings...</span>
+                              ) : (relatedByChapter[cid] || []).length === 0 ? (
+                                <span className="text-xs text-on-surface-variant">
+                                  No closely related chapters found across your other recordings yet.
+                                </span>
+                              ) : (
+                                <div className="flex flex-col gap-1.5">
+                                  {(relatedByChapter[cid] || []).map((rel) => (
+                                    <button
+                                      key={`${rel.job_id}-${rel.chapter_id}`}
+                                      type="button"
+                                      onClick={() =>
+                                        navigate(`/player/${rel.job_id}?tab=chapters&t=${Math.max(0, Math.floor(rel.timestamp || 0))}`)
+                                      }
+                                      className="p-2 rounded bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 hover:border-primary text-left flex items-center justify-between gap-2 transition-colors"
+                                    >
+                                      <div className="flex flex-col min-w-0">
+                                        <span className="text-xs font-bold text-on-surface truncate">
+                                          {rel.chapter_title}
+                                        </span>
+                                        <span className="text-[11px] text-on-surface-variant truncate">
+                                          {rel.recording_title} • {rel.time_formatted}
+                                        </span>
+                                      </div>
+                                      <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-secondary/15 text-secondary shrink-0">
+                                        {Math.round((rel.score || 0) * 100)}% similar
+                                      </span>
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {isSplitting && !isShared && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="mt-3 p-3 rounded-lg bg-surface-container-lowest border border-secondary/30 flex flex-col gap-2"
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs font-bold text-secondary">
+                                  Split Chapter at Transcript Sentence
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setSplittingChapterIdx(null)}
+                                  className="text-xs text-on-surface-variant hover:text-on-surface"
+                                >
+                                  Close
+                                </button>
+                              </div>
+                              {chapterSentences.length < 2 ? (
+                                <span className="text-xs text-on-surface-variant">
+                                  This chapter needs at least two transcript sentences to split.
+                                </span>
+                              ) : (
+                                <div className="flex flex-col gap-1.5 max-h-48 overflow-y-auto">
+                                  {chapterSentences.slice(1).map(({ idx: sentIdx, seg }) => (
+                                    <button
+                                      key={sentIdx}
+                                      type="button"
+                                      disabled={chapterActionBusy}
+                                      onClick={() => handleSplitAtSentence(idx, sentIdx)}
+                                      className="p-2 rounded bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 hover:border-secondary text-left flex items-start justify-between gap-2 transition-colors"
+                                    >
+                                      <span className="text-xs text-on-surface line-clamp-2 flex-1">
+                                        <span className="font-mono text-[10px] text-primary mr-1.5">
+                                          [{formatTime(seg.start ?? 0)}]
+                                        </span>
+                                        {seg.text}
+                                      </span>
+                                      <span className="text-[10px] font-bold text-secondary shrink-0 px-1.5 py-0.5 rounded bg-secondary/15">
+                                        Split here
+                                      </span>
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
-
-                      {isEditing ? (
-                        <div className="flex items-center gap-2 my-1" onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="text"
-                            value={chapterEditVal}
-                            onChange={(e) => setChapterEditVal(e.target.value)}
-                            className="flex-1 bg-surface-container-lowest px-2 py-1 rounded text-sm text-on-surface border border-primary/50"
-                            autoFocus
-                          />
-                          <button
-                            onClick={() => handleChapterTitleSave(idx, chapterEditVal)}
-                            className="px-2.5 py-1 rounded bg-secondary text-on-secondary text-xs font-bold"
-                          >
-                            Save
-                          </button>
-                        </div>
-                      ) : (
-                        <h3 className="font-headline-sm text-headline-sm text-on-surface font-bold mb-1">
-                          {ch.title}
-                        </h3>
-                      )}
-
-                      <p className="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
-                        {ch.summary}
-                      </p>
                     </div>
                   )
                 })}
@@ -1119,12 +1853,30 @@ export default function PlayerPage({ isSharedView = false }) {
           {/* 3. TRANSCRIPT TAB */}
           {activeTab === 'transcript' && (
             <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-surface-container border border-outline-variant/25">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-on-surface cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={redactPii}
+                    disabled={redactBusy}
+                    onChange={(e) => handleToggleRedactPii(e.target.checked)}
+                    className="accent-secondary"
+                  />
+                  <span>Redact PII (emails, phones, person names)</span>
+                </label>
+                {redactPii && results?.pii_redaction?.counts && (
+                  <span className="font-mono text-[11px] px-2.5 py-0.5 rounded-full bg-secondary/15 text-secondary border border-secondary/30">
+                    Masked: {results.pii_redaction.counts.email} email • {results.pii_redaction.counts.phone} phone • {results.pii_redaction.counts.person} person
+                  </span>
+                )}
+              </div>
               <TranscriptPanel
                 transcript={transcript}
                 currentTime={currentTime}
                 onSeek={handleSeek}
                 onRenameSpeaker={handleRenameSpeaker}
                 onEditSentence={handleEditSentence}
+                readOnly={isShared || redactPii || isOfflineReadOnly}
               />
             </div>
           )}
@@ -1233,10 +1985,10 @@ export default function PlayerPage({ isSharedView = false }) {
                     <span className="text-on-surface-variant">Fluency Rating</span>
                     <span className="text-secondary font-bold">
                       {parseFloat(analyticsData.fillerRatePerMin) < 1.5
-                        ? 'Studio Broadcast Quality ✦'
+                        ? 'Studio Broadcast Quality'
                         : parseFloat(analyticsData.fillerRatePerMin) < 4.0
-                        ? 'Natural Conversational'
-                        : 'Elevated Hesitation'}
+                          ? 'Natural Conversational'
+                          : 'Elevated Hesitation'}
                     </span>
                   </div>
                 </div>
@@ -1275,6 +2027,95 @@ export default function PlayerPage({ isSharedView = false }) {
                 </div>
               </div>
 
+              {/* Sentiment & Emotion Timeline (60s Windows & Per-Speaker) */}
+              {results?.sentiment_timeline?.timeline?.length > 0 && (
+                <div className="p-5 rounded-2xl bg-surface-container border border-outline-variant/30 flex flex-col gap-4 shadow-lg">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-col">
+                      <span className="font-headline-sm text-headline-sm text-on-surface font-bold">
+                        Sentiment & Emotion Timeline (60s Windows)
+                      </span>
+                      <span className="font-body-sm text-body-sm text-on-surface-variant">
+                        Click any 60-second window bar to jump directly to that timestamp
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[10px] font-mono">
+                      <span className="inline-flex items-center gap-1 text-secondary">
+                        <span className="w-2 h-2 rounded-sm bg-secondary" /> Positive
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-primary">
+                        <span className="w-2 h-2 rounded-sm bg-primary" /> Neutral
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-red-400">
+                        <span className="w-2 h-2 rounded-sm bg-red-400" /> Negative
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Interactive 60s bar chart */}
+                  <div className="flex items-end gap-1.5 h-28 pt-3 px-2 rounded-xl bg-surface-container-lowest border border-outline-variant/20">
+                    {results.sentiment_timeline.timeline.map((win) => {
+                      const avg = Number(win.avg_score || 0)
+                      const heightPct = Math.max(20, Math.min(100, Math.round(50 + avg * 50)))
+                      const barColor =
+                        win.label === 'positive'
+                          ? 'bg-secondary'
+                          : win.label === 'negative'
+                            ? 'bg-red-400'
+                            : 'bg-primary'
+                      return (
+                        <button
+                          key={win.index}
+                          type="button"
+                          onClick={() => handleSeek(win.start)}
+                          className="flex-1 h-full flex flex-col justify-end items-center gap-1 group pb-1.5"
+                          title={`${win.time_formatted} (${win.label}, score ${avg}) — Click to seek`}
+                        >
+                          <div
+                            className={`w-full max-w-[36px] rounded-t-md ${barColor} opacity-85 group-hover:opacity-100 transition-all`}
+                            style={{ height: `${heightPct}%` }}
+                          />
+                          <span className="text-[9px] font-mono text-on-surface-variant group-hover:text-on-surface">
+                            {win.time_formatted}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  {/* Per-speaker sentiment breakdown */}
+                  {results.sentiment_timeline.per_speaker?.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      {results.sentiment_timeline.per_speaker.map((sp) => (
+                        <div
+                          key={sp.speaker}
+                          className="p-3 rounded-xl bg-surface-container-high/50 border border-outline-variant/20 flex flex-col gap-1.5"
+                        >
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold text-on-surface truncate">{sp.speaker}</span>
+                            <span className={`font-mono text-[11px] font-bold capitalize ${sp.label === 'positive'
+                              ? 'text-secondary'
+                              : sp.label === 'negative'
+                                ? 'text-red-400'
+                                : 'text-primary'
+                              }`}>
+                              {sp.label} ({sp.avg_score >= 0 ? `+${sp.avg_score}` : sp.avg_score})
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 text-[10px] font-mono text-on-surface-variant">
+                            <span>Pos {sp.positive_pct}%</span>
+                            <span>•</span>
+                            <span>Neu {sp.neutral_pct}%</span>
+                            <span>•</span>
+                            <span>Neg {sp.negative_pct}%</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Topic Density & High Frequency Keywords */}
               <div className="p-5 rounded-2xl bg-surface-container border border-outline-variant/30 flex flex-col gap-3">
                 <span className="font-headline-sm text-headline-sm text-on-surface font-bold">
@@ -1307,9 +2148,9 @@ export default function PlayerPage({ isSharedView = false }) {
             </div>
           )}
 
-          {/* 5. ASK AI TAB (Interactive Semantic Q&A) */}
-          {activeTab === 'ask' && (
-            <div className="flex flex-col gap-4">
+          {/* 5. ASK TAB (Hidden on public read-only /shared/:token links) */}
+          {activeTab === 'ask' && !isShared && (
+            <div className="flex flex-col gap-5">
               <div className="p-4 rounded-xl bg-gradient-to-r from-primary-container/20 via-surface-container to-surface-container-high border border-primary/30 flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-xl bg-primary/20 flex items-center justify-center text-primary flex-shrink-0">
@@ -1324,23 +2165,42 @@ export default function PlayerPage({ isSharedView = false }) {
                 </div>
               </div>
 
-              {/* Suggestions */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs text-on-surface-variant font-medium">Try asking:</span>
-                {[
-                  'What were the key takeaways?',
-                  'Summarize the action items',
-                  'What was discussed at the beginning?',
-                  'Explain the main conclusion',
-                ].map((sugg) => (
-                  <button
-                    key={sugg}
-                    onClick={() => handleAskQuestion(sugg)}
-                    className="px-3 py-1 rounded-full bg-surface-container hover:bg-surface-container-high text-xs text-on-surface-variant hover:text-primary border border-outline-variant/30 transition-all active:scale-95"
-                  >
-                    {sugg}
-                  </button>
-                ))}
+              {/* Suggestions & Speaker Filter */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-on-surface-variant font-medium">Try asking:</span>
+                  {[
+                    'What were the key takeaways?',
+                    'Summarize the action items',
+                    speakerOptions[0] ? `What did ${speakerOptions[0]} say about key topics?` : 'What was discussed at the beginning?',
+                    'Explain the main conclusion',
+                  ].map((sugg) => (
+                    <button
+                      key={sugg}
+                      onClick={() => handleAskQuestion(sugg)}
+                      className="px-3 py-1 rounded-full bg-surface-container hover:bg-surface-container-high text-xs text-on-surface-variant hover:text-primary border border-outline-variant/30 transition-all active:scale-95"
+                    >
+                      {sugg}
+                    </button>
+                  ))}
+                </div>
+
+                {speakerOptions.length > 0 && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-on-surface-variant">Speaker:</span>
+                    <select
+                      aria-label="Filter Ask AI by speaker"
+                      value={qaSpeakerFilter}
+                      onChange={(e) => setQaSpeakerFilter(e.target.value)}
+                      className="h-8 px-2.5 rounded-lg bg-surface-container-high border border-outline-variant/30 text-xs text-on-surface focus:outline-none focus:border-primary"
+                    >
+                      <option value="">All Speakers (or ask by name)</option>
+                      {speakerOptions.map((spk) => (
+                        <option key={spk} value={spk}>{spk}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
               {/* Chat Thread */}
@@ -1359,6 +2219,11 @@ export default function PlayerPage({ isSharedView = false }) {
                         <span className="font-body-md font-bold text-on-surface flex items-center gap-2">
                           <span className="material-symbols-outlined text-[18px] text-primary">contact_support</span>
                           {item.question}
+                          {item.speakerFilter && (
+                            <span className="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-mono">
+                              Speaker: {item.speakerFilter}
+                            </span>
+                          )}
                         </span>
                         {item.confidence && (
                           <span className="font-code-sm text-[10px] text-secondary bg-secondary/10 px-2 py-0.5 rounded-full border border-secondary/20">
@@ -1429,73 +2294,107 @@ export default function PlayerPage({ isSharedView = false }) {
             </div>
           )}
 
-          {/* 4. ACTION ITEMS TAB */}
-          {activeTab === 'actions' && (
-            <div className="flex flex-col gap-4">
-              <div className="flex items-center justify-between">
-                <span className="font-headline-sm text-headline-sm text-on-surface font-bold">
-                  Extracted Action Items ({actionItems.length})
-                </span>
-                <span className="font-code-sm text-code-sm text-secondary">Auto-Assigned</span>
-              </div>
-
-              <div className="flex flex-col gap-2.5">
-                {actionItems.map((item, idx) => {
-                  const itemId = item.id || `item-${idx}`
-                  const isDone = checkedActionItems[itemId] ?? (item.completed || item.done)
-                  return (
-                    <div
-                      key={itemId}
-                      onClick={() => handleToggleActionItem(idx, item)}
-                      className="flex items-start gap-3 p-3.5 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 transition-all cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={Boolean(isDone)}
-                        onChange={() => {}}
-                        className="mt-1 w-4 h-4 accent-secondary cursor-pointer"
-                      />
-                      <div className="flex flex-col min-w-0 flex-1">
-                        <span className={`font-body-md text-body-md ${isDone ? 'line-through text-on-surface-variant' : 'text-on-surface font-medium'}`}>
-                          {item.task || item.text}
-                        </span>
-                        {item.owner && (
-                          <span className="font-label-sm text-label-sm text-primary mt-1">
-                            Owner: {item.owner}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* 5. RAW DATA TAB */}
-          {activeTab === 'raw' && (
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <span className="font-headline-sm text-headline-sm text-on-surface font-bold">
-                  JSON Engine Document
-                </span>
-                <button
-                  onClick={() => {
-                    navigator.clipboard?.writeText(JSON.stringify(results, null, 2))
-                    showToast('Full JSON copied to clipboard')
-                  }}
-                  className="px-3 py-1 rounded-full bg-surface-container-high text-xs font-label-md text-secondary hover:bg-surface-container-highest"
-                >
-                  Copy JSON
-                </button>
-              </div>
-              <pre className="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/30 text-xs font-code-sm text-on-surface overflow-x-auto max-h-[500px]">
-                {JSON.stringify(results, null, 2)}
-              </pre>
-            </div>
+          {/* 6. EXPORT TAB (Formats grouped by lens + Raw Data JSON) */}
+          {activeTab === 'export' && (
+            <ExportTabView
+              results={results}
+              activeLens={resolvedLens}
+              onDownloadFormat={handleExportDownload}
+              onCopySuccess={showToast}
+              redactPii={redactPii}
+              onToggleRedactPii={handleToggleRedactPii}
+              onPushIntegration={handlePushIntegration}
+              isShared={isShared || isOfflineReadOnly}
+            />
           )}
         </div>
       </div>
+
+      {/* Clip Extractor Modal */}
+      {clipModal.open && !isShared && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => !clipModal.busy && setClipModal((prev) => ({ ...prev, open: false }))}
+        >
+          <form
+            onSubmit={handleDownloadClip}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-surface-container-highest border border-outline-variant/40 p-5 shadow-2xl flex flex-col gap-4"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-secondary text-[22px]">content_cut</span>
+                <h3 className="font-headline-sm font-bold text-on-surface">
+                  Export Custom Clip (Max 10 min)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setClipModal((prev) => ({ ...prev, open: false }))}
+                className="text-on-surface-variant hover:text-on-surface"
+              >
+                <span className="material-symbols-outlined text-[18px]">close</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1">
+                <label className="text-[11px] font-semibold text-on-surface-variant">Start (seconds)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="1"
+                  value={clipModal.start}
+                  onChange={(e) => setClipModal((prev) => ({ ...prev, start: e.target.value }))}
+                  className="h-9 px-3 rounded-lg bg-surface-container-lowest border border-outline-variant/30 text-xs font-mono text-on-surface"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[11px] font-semibold text-on-surface-variant">End (seconds)</label>
+                <input
+                  type="number"
+                  min={1}
+                  step="1"
+                  value={clipModal.end}
+                  onChange={(e) => setClipModal((prev) => ({ ...prev, end: e.target.value }))}
+                  className="h-9 px-3 rounded-lg bg-surface-container-lowest border border-outline-variant/30 text-xs font-mono text-on-surface"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <label className="text-[11px] font-semibold text-on-surface-variant">Clip Format</label>
+              <select
+                value={clipModal.format}
+                onChange={(e) => setClipModal((prev) => ({ ...prev, format: e.target.value }))}
+                className="h-9 px-3 rounded-lg bg-surface-container-lowest border border-outline-variant/30 text-xs text-on-surface"
+              >
+                <option value="audio">Audio Clip (.mp3)</option>
+                {isVideo && <option value="video">Video Clip (.mp4)</option>}
+              </select>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={clipModal.busy}
+                onClick={() => setClipModal((prev) => ({ ...prev, open: false }))}
+                className="px-4 py-2 rounded-lg bg-surface-container text-xs text-on-surface-variant"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={clipModal.busy}
+                className="px-4 py-2 rounded-lg bg-secondary text-on-secondary text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <span className="material-symbols-outlined text-[16px]">download</span>
+                {clipModal.busy ? 'Cutting Clip...' : 'Download Clip'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </AppLayout>
   )
 }

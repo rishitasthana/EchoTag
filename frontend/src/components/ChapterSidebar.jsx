@@ -125,8 +125,12 @@ export default function ChapterSidebar({ chapters = [], currentTime, onChapterCl
                       border: '1px solid var(--accent-light)', borderRadius: '4px',
                     }}
                   />
-                  <button onClick={e => handleSaveTitle(idx, e)} style={{ fontSize: '12px', color: 'var(--success)' }}>✓</button>
-                  <button onClick={e => { e.stopPropagation(); setEditingIdx(null) }} style={{ fontSize: '12px', color: 'var(--text-muted)' }}>✕</button>
+                  <button onClick={e => handleSaveTitle(idx, e)} aria-label="Save title" style={{ fontSize: '14px', color: 'var(--success)' }}>
+                    <span className="material-symbols-outlined text-[15px]">check</span>
+                  </button>
+                  <button onClick={e => { e.stopPropagation(); setEditingIdx(null) }} aria-label="Cancel" style={{ fontSize: '14px', color: 'var(--text-muted)' }}>
+                    <span className="material-symbols-outlined text-[15px]">close</span>
+                  </button>
                 </div>
               ) : (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
@@ -142,9 +146,9 @@ export default function ChapterSidebar({ chapters = [], currentTime, onChapterCl
                   <button
                     title="Edit chapter title"
                     onClick={e => handleStartEdit(idx, ch.title || `Chapter ${idx + 1}`, e)}
-                    style={{ fontSize: '11px', color: 'var(--text-muted)', opacity: 0.7, padding: '2px' }}
+                    style={{ fontSize: '12px', color: 'var(--text-muted)', opacity: 0.7, padding: '2px' }}
                   >
-                    ✏️
+                    <span className="material-symbols-outlined text-[14px]">edit</span>
                   </button>
                 </div>
               )}

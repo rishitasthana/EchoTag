@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { getMe, loginUser, signupUser, demoLogin, updateProfile } from '../api/client'
 import { AuthContext } from './AuthContextInstance'
+import { clearOfflineRecordings } from '../utils/offlineCache'
 
 export function AuthProvider({ children }) {
   const [token, setToken] = useState(() => localStorage.getItem('echotag_token') || null)
@@ -88,6 +89,7 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('echotag_token')
     localStorage.removeItem('echotag_user_obj')
     localStorage.removeItem('echotag_user')
+    clearOfflineRecordings()
   }, [])
 
   const updateUser = useCallback((updatedFields) => {

@@ -181,7 +181,9 @@ export default function AudioPlayer({
           onMouseEnter={e => e.currentTarget.style.transform = 'scale(1.08)'}
           onMouseLeave={e => e.currentTarget.style.transform = 'scale(1)'}
         >
-          {playing ? '⏸' : '▶'}
+          <span className="material-symbols-outlined text-[20px]">
+            {playing ? 'pause' : 'play_arrow'}
+          </span>
         </button>
 
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '8px' }}>

@@ -1,22 +1,22 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { getStatus, getResults } from '../api/client'
-import { DEMO_SESSIONS } from '../data/demoData'
+import { cacheOfflineRecording, getOfflineRecording } from '../utils/offlineCache'
 
 const POLL_INTERVAL_MS = 2000
 const TERMINAL_STATUSES = new Set(['done', 'failed'])
 
 /**
  * Polls /status/{jobId} every 2 seconds until the job reaches a terminal state.
- * On 'done', automatically fetches the full results.
- * For 'demo-*' IDs, immediately provides the curated demo session.
+ * Caches finished transcripts/chapters/notes locally for read-only offline viewing.
  *
- * Returns { status, error, results, isLoading }
+ * Returns { status, error, results, isLoading, isOfflineFallback, reloadResults }
  */
 export function useJobStatus(jobId) {
   const [status, setStatus] = useState(null)
   const [error, setError] = useState(null)
   const [results, setResults] = useState(null)
   const [isLoading, setIsLoading] = useState(!!jobId)
+  const [isOfflineFallback, setIsOfflineFallback] = useState(false)
   const intervalRef = useRef(null)
 
   const stopPolling = useCallback(() => {
@@ -29,21 +29,24 @@ export function useJobStatus(jobId) {
   const poll = useCallback(async () => {
     if (!jobId) return
 
-    // ── Check if this is a curated demo session ─────────────────
-    if (DEMO_SESSIONS[jobId]) {
-      const demo = DEMO_SESSIONS[jobId]
-      setStatus(demo.status)
-      setError(null)
-      setResults(demo)
-      setIsLoading(false)
-      stopPolling()
-      return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const cached = getOfflineRecording(jobId)
+      if (cached) {
+        setStatus('done')
+        setError(null)
+        setResults(cached)
+        setIsOfflineFallback(true)
+        setIsLoading(false)
+        stopPolling()
+        return
+      }
     }
 
     try {
       const data = await getStatus(jobId)
       setStatus(data.status)
       setError(data.error || null)
+      setIsOfflineFallback(false)
 
       if (TERMINAL_STATUSES.has(data.status)) {
         stopPolling()
@@ -52,6 +55,7 @@ export function useJobStatus(jobId) {
           try {
             const fullResults = await getResults(jobId)
             setResults(fullResults)
+            cacheOfflineRecording(fullResults)
           } finally {
             setIsLoading(false)
           }
@@ -63,17 +67,33 @@ export function useJobStatus(jobId) {
       }
     } catch (err) {
       console.error('[useJobStatus] poll error:', err)
-      // If backend 404s, fallback gracefully if demo matches or set error
-      if (DEMO_SESSIONS['demo-1'] && jobId?.startsWith('demo')) {
-        setResults(DEMO_SESSIONS['demo-1'])
+      const cached = getOfflineRecording(jobId)
+      if (cached) {
         setStatus('done')
-      } else {
-        setError('Session not found or server offline')
+        setError(null)
+        setResults(cached)
+        setIsOfflineFallback(true)
+        setIsLoading(false)
+        stopPolling()
+        return
       }
+      setError('Recording not found or server offline')
       setIsLoading(false)
       stopPolling()
     }
   }, [jobId, stopPolling])
+
+  const reloadResults = useCallback(async () => {
+    if (!jobId) return
+    try {
+      const fullResults = await getResults(jobId)
+      setResults(fullResults)
+      setIsOfflineFallback(false)
+      cacheOfflineRecording(fullResults)
+    } catch (err) {
+      console.error('[useJobStatus] reload error:', err)
+    }
+  }, [jobId])
 
   useEffect(() => {
     if (!jobId) return
@@ -83,5 +103,5 @@ export function useJobStatus(jobId) {
     return () => stopPolling()
   }, [jobId, poll, stopPolling])
 
-  return { status, error, results, isLoading }
+  return { status, error, results, isLoading, isOfflineFallback, reloadResults }
 }

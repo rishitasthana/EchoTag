@@ -1,7 +1,15 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import AppLayout from '../components/AppLayout'
-import { getJobEventsUrl, getStatus, importUrlAudio, uploadAudio } from '../api/client'
+import {
+  addVocabularyTerm,
+  deleteVocabularyTerm,
+  getJobEventsUrl,
+  getStatus,
+  getVocabulary,
+  importUrlAudio,
+  uploadAudio,
+} from '../api/client'
 import { usePlayer } from '../context/usePlayer'
 import { useAuth } from '../context/useAuth'
 
@@ -24,9 +32,76 @@ export default function UploadPage() {
   // Pipeline configuration toggles
   const [whisperModel, setWhisperModel] = useState('small')
   const [enableDiarization, setEnableDiarization] = useState(true)
+  const [enableNeuralDiarization, setEnableNeuralDiarization] = useState(false)
   const [enableChaptering, setEnableChaptering] = useState(true)
   const [enableFillers, setEnableFillers] = useState(true)
   const [translateToEnglish, setTranslateToEnglish] = useState(false)
+  const [outputLens, setOutputLens] = useState('overview')
+  const [generateLensNow, setGenerateLensNow] = useState(false)
+  const [extraVocabInput, setExtraVocabInput] = useState('')
+  const [savedVocabulary, setSavedVocabulary] = useState([])
+  const [newVocabTerm, setNewVocabTerm] = useState('')
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setSavedVocabulary([])
+      return
+    }
+    getVocabulary()
+      .then((res) => setSavedVocabulary(res.terms || []))
+      .catch(() => { })
+  }, [isAuthenticated])
+
+  const handleSaveVocabTerm = async () => {
+    const trimmed = newVocabTerm.trim()
+    if (!trimmed) return
+    try {
+      const created = await addVocabularyTerm(trimmed)
+      setSavedVocabulary((prev) => [created, ...prev.filter((t) => t.term_id !== created.term_id)])
+      setNewVocabTerm('')
+      showToast(`Saved vocabulary term: ${created.term}`)
+    } catch (err) {
+      showToast('Failed to save term: ' + (err.response?.data?.detail || err.message))
+    }
+  }
+
+  const handleDeleteVocabTerm = async (termId) => {
+    try {
+      await deleteVocabularyTerm(termId)
+      setSavedVocabulary((prev) => prev.filter((t) => t.term_id !== termId))
+    } catch {
+      showToast('Failed to delete vocabulary term')
+    }
+  }
+
+  const buildPipelineOptions = useCallback(() => {
+    const extraTerms = extraVocabInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    return {
+      whisper_model: whisperModel,
+      enable_diarization: enableDiarization,
+      enable_speaker_turns: enableDiarization,
+      enable_neural_diarization: enableNeuralDiarization,
+      enable_chaptering: enableChaptering,
+      enable_fillers: enableFillers,
+      task: translateToEnglish ? 'translate' : 'transcribe',
+      output_lens: outputLens,
+      generate_lens_now: generateLensNow,
+      custom_terms: extraTerms,
+    }
+  }, [
+    whisperModel,
+    enableDiarization,
+    enableNeuralDiarization,
+    enableChaptering,
+    enableFillers,
+    translateToEnglish,
+    outputLens,
+    generateLensNow,
+    extraVocabInput,
+  ])
 
   // Drag & drop state
   const [isDragging, setIsDragging] = useState(false)
@@ -38,6 +113,175 @@ export default function UploadPage() {
   const mediaRecorderRef = useRef(null)
   const audioChunksRef = useRef([])
   const recordingTimerRef = useRef(null)
+
+  // Live WebSocket Streaming Capture state (Phase 10)
+  const [liveStreaming, setLiveStreaming] = useState(false)
+  const [liveSeconds, setLiveSeconds] = useState(0)
+  const [liveTitle, setLiveTitle] = useState('')
+  const [liveFinals, setLiveFinals] = useState([])
+  const [livePartial, setLivePartial] = useState('')
+  const [liveStatusMsg, setLiveStatusMsg] = useState('')
+  const liveWsRef = useRef(null)
+  const liveAudioCtxRef = useRef(null)
+  const liveStreamRef = useRef(null)
+  const liveTimerRef = useRef(null)
+
+  const cleanupLiveResources = useCallback(() => {
+    if (liveTimerRef.current) {
+      clearInterval(liveTimerRef.current)
+      liveTimerRef.current = null
+    }
+    try {
+      if (liveAudioCtxRef.current && liveAudioCtxRef.current.state !== 'closed') {
+        liveAudioCtxRef.current.close()
+      }
+    } catch {
+      // ignore close errors
+    }
+    liveAudioCtxRef.current = null
+    if (liveStreamRef.current) {
+      liveStreamRef.current.getTracks().forEach((t) => t.stop())
+      liveStreamRef.current = null
+    }
+    setLiveStreaming(false)
+  }, [])
+
+  useEffect(() => () => cleanupLiveResources(), [cleanupLiveResources])
+
+  const startLiveStreamCapture = async () => {
+    if (!isAuthenticated) {
+      showToast('Please sign in first to start live transcription streaming.')
+      return
+    }
+    if (liveStreaming) return
+    const token = localStorage.getItem('echotag_token')
+    if (!token) {
+      showToast('Authentication token missing. Please sign in again.')
+      return
+    }
+
+    setLiveFinals([])
+    setLivePartial('')
+    setLiveSeconds(0)
+    setLiveStatusMsg('Connecting live WebSocket...')
+
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const wsUrl = `${proto}//${window.location.host}/api/v1/ws/live?token=${encodeURIComponent(token)}`
+    const ws = new WebSocket(wsUrl)
+    ws.binaryType = 'arraybuffer'
+    liveWsRef.current = ws
+
+    ws.onmessage = (evt) => {
+      try {
+        const data = JSON.parse(evt.data)
+        if (data.type === 'ready') {
+          setLiveStatusMsg(`Streaming live (${data.sample_rate || 16000} Hz)...`)
+        } else if (data.type === 'partial') {
+          setLivePartial(data.text || '')
+        } else if (data.type === 'final') {
+          if (data.text) {
+            setLiveFinals((prev) => [...prev, { text: data.text, start: data.start, end: data.end }])
+          }
+          setLivePartial('')
+        } else if (data.type === 'limit_reached') {
+          setLiveStatusMsg('Maximum live stream duration reached — saving...')
+          cleanupLiveResources()
+        } else if (data.type === 'saved' && data.job_id) {
+          setLiveStatusMsg('Saved live stream — processing full chapters & lens...')
+          const qId = `live-${Date.now()}`
+          const name = (liveTitle.trim() || 'Live Stream Capture') + '.wav'
+          setUploadQueue((prev) => [
+            {
+              id: qId,
+              name,
+              size: 0,
+              formattedSize: `${Math.round(data.duration || 0)}s WAV`,
+              isUrl: false,
+              status: 'processing',
+              uploadProgress: 100,
+              pipelineProgress: 20,
+              stageName: 'Running chaptering & summary pipeline...',
+              jobId: data.job_id,
+              error: null,
+            },
+            ...prev,
+          ])
+          trackJobProgress(qId, data.job_id, name)
+          cleanupLiveResources()
+        } else if (data.type === 'warning' && data.detail) {
+          setLiveStatusMsg(`Live ASR notice: ${data.detail}`)
+        }
+      } catch {
+        // ignore malformed control frame
+      }
+    }
+
+    ws.onclose = (ev) => {
+      cleanupLiveResources()
+      if (ev.code === 4401) showToast('Live stream rejected: please sign in again.')
+      else if (ev.code === 4429) showToast('Concurrent live session limit reached.')
+    }
+
+    ws.onerror = () => {
+      cleanupLiveResources()
+      showToast('Live WebSocket connection error.')
+    }
+
+    ws.onopen = async () => {
+      try {
+        ws.send(JSON.stringify({ type: 'config', output_lens: outputLens, title: liveTitle.trim() || 'Live Capture' }))
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+        liveStreamRef.current = stream
+        const AudioCtx = window.AudioContext || window.webkitAudioContext
+        const audioCtx = new AudioCtx()
+        liveAudioCtxRef.current = audioCtx
+
+        await audioCtx.audioWorklet.addModule('/pcm-worklet.js')
+        const source = audioCtx.createMediaStreamSource(stream)
+        const workletNode = new AudioWorkletNode(audioCtx, 'echotag-pcm-processor')
+        workletNode.port.onmessage = (event) => {
+          if (ws.readyState === WebSocket.OPEN && event.data) {
+            ws.send(event.data)
+          }
+        }
+        source.connect(workletNode)
+        workletNode.connect(audioCtx.destination)
+
+        setLiveStreaming(true)
+        liveTimerRef.current = setInterval(() => {
+          setLiveSeconds((s) => s + 1)
+        }, 1000)
+      } catch (err) {
+        ws.close()
+        cleanupLiveResources()
+        showToast('Microphone or AudioWorklet unavailable: ' + err.message)
+      }
+    }
+  }
+
+  const stopLiveStreamCapture = (save = true) => {
+    const ws = liveWsRef.current
+    if (liveAudioCtxRef.current && liveAudioCtxRef.current.state !== 'closed') {
+      try {
+        liveAudioCtxRef.current.close()
+      } catch {
+        // ignore
+      }
+    }
+    if (liveStreamRef.current) {
+      liveStreamRef.current.getTracks().forEach((t) => t.stop())
+      liveStreamRef.current = null
+    }
+    if (liveTimerRef.current) {
+      clearInterval(liveTimerRef.current)
+      liveTimerRef.current = null
+    }
+    setLiveStreaming(false)
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'stop', save }))
+      setLiveStatusMsg(save ? 'Saving audio & queuing full pipeline...' : 'Stopped live capture.')
+    }
+  }
 
   const fileInputRef = useRef(null)
 
@@ -254,14 +498,7 @@ export default function UploadPage() {
       stageName: 'Uploading file to server...',
     })
 
-    const pipelineOptions = {
-      whisper_model: whisperModel,
-      enable_diarization: enableDiarization,
-      enable_speaker_turns: enableDiarization,
-      enable_chaptering: enableChaptering,
-      enable_fillers: enableFillers,
-      task: translateToEnglish ? 'translate' : 'transcribe',
-    }
+    const pipelineOptions = buildPipelineOptions()
 
     uploadAudio(
       nextItem.file,
@@ -309,11 +546,7 @@ export default function UploadPage() {
       })
   }, [
     uploadQueue,
-    whisperModel,
-    enableDiarization,
-    enableChaptering,
-    enableFillers,
-    translateToEnglish,
+    buildPipelineOptions,
     updateQueueItem,
     showToast,
     trackJobProgress,
@@ -379,14 +612,7 @@ export default function UploadPage() {
     showToast('Importing remote audio stream…')
 
     try {
-      const pipelineOptions = {
-        whisper_model: whisperModel,
-        enable_diarization: enableDiarization,
-        enable_speaker_turns: enableDiarization,
-        enable_chaptering: enableChaptering,
-        enable_fillers: enableFillers,
-        task: translateToEnglish ? 'translate' : 'transcribe',
-      }
+      const pipelineOptions = buildPipelineOptions()
       const res = await importUrlAudio(streamUrl, pipelineOptions)
 
       if (res.message && res.message.includes('Duplicate')) {
@@ -489,11 +715,6 @@ export default function UploadPage() {
     setUploadQueue((prev) => prev.filter((item) => item.status !== 'done'))
   }
 
-  const handleTryDemo = (demoId) => {
-    showToast('Loading pre-indexed demo session…')
-    navigate(`/player/${demoId}`)
-  }
-
   const formatRecTime = (sec) => {
     const m = Math.floor(sec / 60)
     const s = sec % 60
@@ -513,14 +734,14 @@ export default function UploadPage() {
           <div className="inline-flex items-center gap-1.5 self-center sm:self-start px-2.5 py-0.5 rounded-full bg-secondary/15 text-secondary w-fit">
             <span className="w-1.5 h-1.5 rounded-full bg-secondary shadow-[0_0_8px_rgba(83,224,118,0.8)] animate-pulse" />
             <span className="font-code-sm text-code-sm uppercase tracking-wider text-[10px]">
-              Multi-File Queue • SSE Enabled
+              Video, Podcast & Audio Study Pipeline
             </span>
           </div>
           <h1 className="font-headline-lg-mobile text-headline-lg-mobile sm:text-headline-lg text-on-surface font-extrabold tracking-tight">
-            Ingest & Analyze Audio
+            Ingest Video, Podcast or Audio
           </h1>
-          <p className="font-body-md text-body-md text-on-surface-variant max-w-xl">
-            Upload single or batch audio files, capture microphone recordings, or stream directly from YouTube and podcast URLs. EchoTag delivers word-aligned transcripts, speaker turns, semantic chapters, and executive notes.
+          <p className="font-body-md text-body-md text-on-surface-variant max-w-2xl">
+            Upload video lectures, podcasts, or audio recordings, capture live mic speech, or paste a YouTube or podcast link. EchoTag creates transcripts, simple explanations, AI study notes, cue cards, MCQ quizzes, PowerPoint decks, and Word reports.
           </p>
         </div>
 
@@ -572,24 +793,22 @@ export default function UploadPage() {
             <button
               type="button"
               onClick={() => setActiveTab('file')}
-              className={`px-4 py-2 rounded-lg font-label-md text-label-md flex items-center gap-2 transition-all ${
-                activeTab === 'file'
-                  ? 'bg-primary text-on-primary shadow-md'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
+              className={`px-4 py-2 rounded-lg font-label-md text-label-md flex items-center gap-2 transition-all ${activeTab === 'file'
+                ? 'bg-primary text-on-primary shadow-md'
+                : 'text-on-surface-variant hover:text-on-surface'
+                }`}
             >
               <span className="material-symbols-outlined text-[18px]">upload_file</span>
-              Audio Files
+              Video & Audio Files
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('mic')}
-              className={`px-4 py-2 rounded-lg font-label-md text-label-md flex items-center gap-2 transition-all ${
-                activeTab === 'mic'
-                  ? 'bg-primary text-on-primary shadow-md'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
+              className={`px-4 py-2 rounded-lg font-label-md text-label-md flex items-center gap-2 transition-all ${activeTab === 'mic'
+                ? 'bg-primary text-on-primary shadow-md'
+                : 'text-on-surface-variant hover:text-on-surface'
+                }`}
             >
               <span className="material-symbols-outlined text-[18px]">mic</span>
               Microphone
@@ -598,14 +817,25 @@ export default function UploadPage() {
             <button
               type="button"
               onClick={() => setActiveTab('url')}
-              className={`px-4 py-2 rounded-lg font-label-md text-label-md flex items-center gap-2 transition-all ${
-                activeTab === 'url'
-                  ? 'bg-primary text-on-primary shadow-md'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
+              className={`px-4 py-2 rounded-lg font-label-md text-label-md flex items-center gap-2 transition-all ${activeTab === 'url'
+                ? 'bg-primary text-on-primary shadow-md'
+                : 'text-on-surface-variant hover:text-on-surface'
+                }`}
             >
               <span className="material-symbols-outlined text-[18px]">link</span>
               URL / Stream
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('live')}
+              className={`px-4 py-2 rounded-lg font-label-md text-label-md flex items-center gap-2 transition-all ${activeTab === 'live'
+                ? 'bg-secondary text-on-secondary shadow-md'
+                : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+            >
+              <span className="material-symbols-outlined text-[18px]">sensors</span>
+              Live
             </button>
           </div>
 
@@ -622,13 +852,12 @@ export default function UploadPage() {
                 }
                 fileInputRef.current?.click()
               }}
-              className={`relative rounded-2xl p-8 sm:p-12 border-2 border-dashed transition-all flex flex-col items-center justify-center text-center group overflow-hidden ${
-                !isAuthenticated
-                  ? 'border-outline-variant/30 bg-surface-container/50 cursor-not-allowed opacity-75'
-                  : isDragging
+              className={`relative rounded-2xl p-8 sm:p-12 border-2 border-dashed transition-all flex flex-col items-center justify-center text-center group overflow-hidden ${!isAuthenticated
+                ? 'border-outline-variant/30 bg-surface-container/50 cursor-not-allowed opacity-75'
+                : isDragging
                   ? 'border-primary bg-primary/10 scale-[1.01] cursor-pointer'
                   : 'border-outline-variant/40 bg-surface-container hover:bg-surface-container-high hover:border-outline cursor-pointer'
-              }`}
+                }`}
             >
               <div className="relative z-10 flex flex-col items-center gap-4 max-w-md">
                 <div className="w-20 h-20 rounded-2xl bg-surface-container-high border border-outline-variant/30 flex items-center justify-center group-hover:scale-110 transition-transform shadow-lg">
@@ -639,10 +868,10 @@ export default function UploadPage() {
 
                 <div className="flex flex-col gap-1">
                   <span className="font-headline-sm text-headline-sm text-on-surface font-bold group-hover:text-primary transition-colors">
-                    {!isAuthenticated ? 'Sign in required to upload audio' : 'Drop audio files here or browse'}
+                    {!isAuthenticated ? 'Sign in required to upload media' : 'Drop video, podcast, or audio files here'}
                   </span>
                   <span className="font-body-sm text-body-sm text-on-surface-variant">
-                    Supports MP3, WAV, M4A, FLAC, OGG, AAC up to 500MB (2-hour limit)
+                    Supports MP4, MOV, MKV, WebM, MP3, WAV, M4A, FLAC, OGG up to 500MB (2-hour limit)
                   </span>
                 </div>
 
@@ -657,11 +886,10 @@ export default function UploadPage() {
                       }
                       fileInputRef.current?.click()
                     }}
-                    className={`px-6 py-2.5 rounded-full font-label-md text-label-md flex items-center gap-2 transition-all ${
-                      !isAuthenticated
-                        ? 'bg-surface-container-highest text-on-surface-variant cursor-not-allowed border border-outline-variant/30'
-                        : 'bg-secondary text-on-secondary shadow-[0_0_18px_rgba(83,224,118,0.4)] hover:scale-105 active:scale-95'
-                    }`}
+                    className={`px-6 py-2.5 rounded-full font-label-md text-label-md flex items-center gap-2 transition-all ${!isAuthenticated
+                      ? 'bg-surface-container-highest text-on-surface-variant cursor-not-allowed border border-outline-variant/30'
+                      : 'bg-secondary text-on-secondary shadow-[0_0_18px_rgba(83,224,118,0.4)] hover:scale-105 active:scale-95'
+                      }`}
                   >
                     <span className="material-symbols-outlined text-[18px]">
                       {!isAuthenticated ? 'lock' : 'folder_open'}
@@ -675,10 +903,97 @@ export default function UploadPage() {
                   type="file"
                   multiple
                   disabled={!isAuthenticated}
-                  accept="audio/*,.m4a,.wav,.mp3,.flac,.ogg,.aac"
+                  accept="audio/*,video/*,.mp4,.mov,.mkv,.webm,.avi,.m4a,.wav,.mp3,.flac,.ogg,.aac"
                   onChange={handleFileChange}
                   className="hidden"
                 />
+              </div>
+            </section>
+          )}
+
+          {/* TAB 4: LIVE WEBSOCKET STREAMING CAPTURE */}
+          {activeTab === 'live' && (
+            <section className="rounded-2xl p-6 sm:p-10 border border-outline-variant/30 bg-surface-container flex flex-col gap-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${
+                    liveStreaming
+                      ? 'bg-red-500/15 border-red-500/40 text-red-400'
+                      : 'bg-secondary/15 border-secondary/30 text-secondary'
+                  }`}>
+                    <span className={`material-symbols-outlined text-2xl ${liveStreaming ? 'animate-pulse' : ''}`}>
+                      sensors
+                    </span>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="font-headline-sm text-headline-sm font-bold text-on-surface">
+                      Live Real-Time Transcription Stream
+                    </span>
+                    <span className="text-xs text-on-surface-variant">
+                      Streams 16kHz PCM audio over WebSocket with VAD + live captions; saving triggers full chapters & lens generation.
+                    </span>
+                  </div>
+                </div>
+                <span className="font-mono text-xs px-3 py-1 rounded-full bg-surface-container-lowest border border-outline-variant/30 text-secondary self-start sm:self-auto">
+                  {liveStreaming ? `LIVE ${Math.floor(liveSeconds / 60)}:${String(liveSeconds % 60).padStart(2, '0')}` : 'Idle'}
+                </span>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-3">
+                <input
+                  type="text"
+                  disabled={liveStreaming}
+                  placeholder="Optional live recording title (e.g. Architecture Sync)"
+                  value={liveTitle}
+                  onChange={(e) => setLiveTitle(e.target.value)}
+                  className="flex-1 h-11 px-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/30 text-xs text-on-surface"
+                />
+                {liveStreaming ? (
+                  <button
+                    type="button"
+                    onClick={() => stopLiveStreamCapture(true)}
+                    className="h-11 px-6 rounded-xl bg-red-500 hover:bg-red-600 text-white text-xs font-bold flex items-center justify-center gap-2"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">stop_circle</span>
+                    Stop & Save Job
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!isAuthenticated}
+                    onClick={startLiveStreamCapture}
+                    className="h-11 px-6 rounded-xl bg-secondary text-on-secondary text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">mic</span>
+                    Start Live Stream
+                  </button>
+                )}
+              </div>
+
+              {liveStatusMsg && (
+                <div className="text-xs font-mono text-primary">{liveStatusMsg}</div>
+              )}
+
+              <div className="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/25 min-h-[160px] max-h-72 overflow-y-auto flex flex-col gap-2">
+                {liveFinals.length === 0 && !livePartial ? (
+                  <span className="text-xs text-on-surface-variant">
+                    Live captions will appear here as you speak...
+                  </span>
+                ) : (
+                  <>
+                    {liveFinals.map((seg, i) => (
+                      <div key={i} className="text-xs text-on-surface flex items-start gap-2">
+                        <span className="font-mono text-[10px] text-secondary shrink-0 mt-0.5">
+                          [{Math.floor((seg.start || 0) / 60)}:{String(Math.floor((seg.start || 0) % 60)).padStart(2, '0')}]
+                        </span>
+                        <span>{seg.text}</span>
+                      </div>
+                    ))}
+                    {livePartial && (
+                      <div className="text-xs text-primary/90 italic">{livePartial}</div>
+                    )}
+                  </>
+                )}
               </div>
             </section>
           )}
@@ -730,6 +1045,93 @@ export default function UploadPage() {
             </section>
           )}
 
+          {/* TAB 4: LIVE WEBSOCKET STREAMING CAPTURE */}
+          {activeTab === 'live' && (
+            <section className="rounded-2xl p-6 sm:p-10 border border-outline-variant/30 bg-surface-container flex flex-col gap-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${
+                    liveStreaming
+                      ? 'bg-red-500/15 border-red-500/40 text-red-400'
+                      : 'bg-secondary/15 border-secondary/30 text-secondary'
+                  }`}>
+                    <span className={`material-symbols-outlined text-2xl ${liveStreaming ? 'animate-pulse' : ''}`}>
+                      sensors
+                    </span>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="font-headline-sm text-headline-sm font-bold text-on-surface">
+                      Live Real-Time Transcription Stream
+                    </span>
+                    <span className="text-xs text-on-surface-variant">
+                      Streams 16kHz PCM audio over WebSocket with VAD + live captions; saving triggers full chapters & lens generation.
+                    </span>
+                  </div>
+                </div>
+                <span className="font-mono text-xs px-3 py-1 rounded-full bg-surface-container-lowest border border-outline-variant/30 text-secondary self-start sm:self-auto">
+                  {liveStreaming ? `LIVE ${Math.floor(liveSeconds / 60)}:${String(liveSeconds % 60).padStart(2, '0')}` : 'Idle'}
+                </span>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-3">
+                <input
+                  type="text"
+                  disabled={liveStreaming}
+                  placeholder="Optional live recording title (e.g. Architecture Sync)"
+                  value={liveTitle}
+                  onChange={(e) => setLiveTitle(e.target.value)}
+                  className="flex-1 h-11 px-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/30 text-xs text-on-surface"
+                />
+                {liveStreaming ? (
+                  <button
+                    type="button"
+                    onClick={() => stopLiveStreamCapture(true)}
+                    className="h-11 px-6 rounded-xl bg-red-500 hover:bg-red-600 text-white text-xs font-bold flex items-center justify-center gap-2"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">stop_circle</span>
+                    Stop & Save Job
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!isAuthenticated}
+                    onClick={startLiveStreamCapture}
+                    className="h-11 px-6 rounded-xl bg-secondary text-on-secondary text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">mic</span>
+                    Start Live Stream
+                  </button>
+                )}
+              </div>
+
+              {liveStatusMsg && (
+                <div className="text-xs font-mono text-primary">{liveStatusMsg}</div>
+              )}
+
+              <div className="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/25 min-h-[160px] max-h-72 overflow-y-auto flex flex-col gap-2">
+                {liveFinals.length === 0 && !livePartial ? (
+                  <span className="text-xs text-on-surface-variant">
+                    Live captions will appear here as you speak...
+                  </span>
+                ) : (
+                  <>
+                    {liveFinals.map((seg, i) => (
+                      <div key={i} className="text-xs text-on-surface flex items-start gap-2">
+                        <span className="font-mono text-[10px] text-secondary shrink-0 mt-0.5">
+                          [{Math.floor((seg.start || 0) / 60)}:{String(Math.floor((seg.start || 0) % 60)).padStart(2, '0')}]
+                        </span>
+                        <span>{seg.text}</span>
+                      </div>
+                    ))}
+                    {livePartial && (
+                      <div className="text-xs text-primary/90 italic">{livePartial}</div>
+                    )}
+                  </>
+                )}
+              </div>
+            </section>
+          )}
+
           {/* TAB 3: STREAM & URL IMPORT */}
           {activeTab === 'url' && (
             <section className="rounded-2xl p-8 sm:p-12 border border-outline-variant/30 bg-surface-container flex flex-col items-center justify-center text-center gap-6">
@@ -763,6 +1165,104 @@ export default function UploadPage() {
                   Fetch & Enqueue
                 </button>
               </form>
+              <div className="text-xs text-on-surface-variant flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-[15px] text-primary">rss_feed</span>
+                <span>Want recurring auto-polling for a podcast feed?</span>
+                <button
+                  type="button"
+                  onClick={() => navigate('/settings?tab=rss')}
+                  className="text-primary font-bold hover:underline"
+                >
+                  Manage RSS Subscriptions
+                </button>
+              </div>
+            </section>
+          )}
+
+          {/* TAB 4: LIVE WEBSOCKET STREAMING CAPTURE */}
+          {activeTab === 'live' && (
+            <section className="rounded-2xl p-6 sm:p-10 border border-outline-variant/30 bg-surface-container flex flex-col gap-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${
+                    liveStreaming
+                      ? 'bg-red-500/15 border-red-500/40 text-red-400'
+                      : 'bg-secondary/15 border-secondary/30 text-secondary'
+                  }`}>
+                    <span className={`material-symbols-outlined text-2xl ${liveStreaming ? 'animate-pulse' : ''}`}>
+                      sensors
+                    </span>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="font-headline-sm text-headline-sm font-bold text-on-surface">
+                      Live Real-Time Transcription Stream
+                    </span>
+                    <span className="text-xs text-on-surface-variant">
+                      Streams 16kHz PCM audio over WebSocket with VAD + live captions; saving triggers full chapters & lens generation.
+                    </span>
+                  </div>
+                </div>
+                <span className="font-mono text-xs px-3 py-1 rounded-full bg-surface-container-lowest border border-outline-variant/30 text-secondary self-start sm:self-auto">
+                  {liveStreaming ? `LIVE ${Math.floor(liveSeconds / 60)}:${String(liveSeconds % 60).padStart(2, '0')}` : 'Idle'}
+                </span>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-3">
+                <input
+                  type="text"
+                  disabled={liveStreaming}
+                  placeholder="Optional live recording title (e.g. Architecture Sync)"
+                  value={liveTitle}
+                  onChange={(e) => setLiveTitle(e.target.value)}
+                  className="flex-1 h-11 px-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/30 text-xs text-on-surface"
+                />
+                {liveStreaming ? (
+                  <button
+                    type="button"
+                    onClick={() => stopLiveStreamCapture(true)}
+                    className="h-11 px-6 rounded-xl bg-red-500 hover:bg-red-600 text-white text-xs font-bold flex items-center justify-center gap-2"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">stop_circle</span>
+                    Stop & Save Job
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!isAuthenticated}
+                    onClick={startLiveStreamCapture}
+                    className="h-11 px-6 rounded-xl bg-secondary text-on-secondary text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">mic</span>
+                    Start Live Stream
+                  </button>
+                )}
+              </div>
+
+              {liveStatusMsg && (
+                <div className="text-xs font-mono text-primary">{liveStatusMsg}</div>
+              )}
+
+              <div className="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/25 min-h-[160px] max-h-72 overflow-y-auto flex flex-col gap-2">
+                {liveFinals.length === 0 && !livePartial ? (
+                  <span className="text-xs text-on-surface-variant">
+                    Live captions will appear here as you speak...
+                  </span>
+                ) : (
+                  <>
+                    {liveFinals.map((seg, i) => (
+                      <div key={i} className="text-xs text-on-surface flex items-start gap-2">
+                        <span className="font-mono text-[10px] text-secondary shrink-0 mt-0.5">
+                          [{Math.floor((seg.start || 0) / 60)}:{String(Math.floor((seg.start || 0) % 60)).padStart(2, '0')}]
+                        </span>
+                        <span>{seg.text}</span>
+                      </div>
+                    ))}
+                    {livePartial && (
+                      <div className="text-xs text-primary/90 italic">{livePartial}</div>
+                    )}
+                  </>
+                )}
+              </div>
             </section>
           )}
 
@@ -806,26 +1306,25 @@ export default function UploadPage() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         <div
-                          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
-                            item.status === 'done'
-                              ? 'bg-secondary/15 border-secondary/30 text-secondary'
-                              : item.status === 'failed'
+                          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${item.status === 'done'
+                            ? 'bg-secondary/15 border-secondary/30 text-secondary'
+                            : item.status === 'failed'
                               ? 'bg-red-500/15 border-red-500/30 text-red-400'
                               : item.status === 'uploading'
-                              ? 'bg-primary/15 border-primary/30 text-primary'
-                              : 'bg-surface-container-highest border-outline-variant/20 text-on-surface-variant'
-                          }`}
+                                ? 'bg-primary/15 border-primary/30 text-primary'
+                                : 'bg-surface-container-highest border-outline-variant/20 text-on-surface-variant'
+                            }`}
                         >
                           <span className="material-symbols-outlined text-2xl">
                             {item.status === 'done'
                               ? 'check_circle'
                               : item.status === 'failed'
-                              ? 'error'
-                              : item.status === 'uploading'
-                              ? 'cloud_upload'
-                              : item.status === 'processing'
-                              ? 'autorenew'
-                              : 'hourglass_empty'}
+                                ? 'error'
+                                : item.status === 'uploading'
+                                  ? 'cloud_upload'
+                                  : item.status === 'processing'
+                                    ? 'autorenew'
+                                    : 'hourglass_empty'}
                           </span>
                         </div>
 
@@ -841,8 +1340,8 @@ export default function UploadPage() {
                                 item.status === 'done'
                                   ? 'text-secondary font-semibold'
                                   : item.status === 'failed'
-                                  ? 'text-red-400 font-semibold'
-                                  : 'text-primary'
+                                    ? 'text-red-400 font-semibold'
+                                    : 'text-primary'
                               }
                             >
                               {item.stageName}
@@ -918,51 +1417,92 @@ export default function UploadPage() {
             </section>
           )}
 
-          {/* Quick Demo Shortcuts */}
-          <section className="flex flex-col gap-2">
-            <span className="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant font-semibold">
-              Or Try Sample Studio Datasets (Instant Inspector)
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => handleTryDemo('demo-1')}
-                className="flex items-center gap-3 p-3.5 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 transition-all text-left group"
-              >
-                <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary flex-shrink-0 group-hover:scale-105 transition-transform">
-                  <span className="material-symbols-outlined text-[20px]">psychology</span>
+          {/* TAB 4: LIVE WEBSOCKET STREAMING CAPTURE */}
+          {activeTab === 'live' && (
+            <section className="rounded-2xl p-6 sm:p-10 border border-outline-variant/30 bg-surface-container flex flex-col gap-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${
+                    liveStreaming
+                      ? 'bg-red-500/15 border-red-500/40 text-red-400'
+                      : 'bg-secondary/15 border-secondary/30 text-secondary'
+                  }`}>
+                    <span className={`material-symbols-outlined text-2xl ${liveStreaming ? 'animate-pulse' : ''}`}>
+                      sensors
+                    </span>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="font-headline-sm text-headline-sm font-bold text-on-surface">
+                      Live Real-Time Transcription Stream
+                    </span>
+                    <span className="text-xs text-on-surface-variant">
+                      Streams 16kHz PCM audio over WebSocket with VAD + live captions; saving triggers full chapters & lens generation.
+                    </span>
+                  </div>
                 </div>
-                <div className="flex flex-col min-w-0">
-                  <span className="font-body-sm text-body-sm font-bold text-on-surface truncate group-hover:text-primary transition-colors">
-                    Autonomous AI Agents (Stanford)
-                  </span>
-                  <span className="font-label-sm text-label-sm text-on-surface-variant flex items-center gap-1.5">
-                    <span className="px-1.5 py-0.2 rounded bg-primary/20 text-primary text-[9px] font-mono font-bold">DEMO</span>
-                    <span>54m • 3 speaker turns • 7 chapters</span>
-                  </span>
-                </div>
-              </button>
+                <span className="font-mono text-xs px-3 py-1 rounded-full bg-surface-container-lowest border border-outline-variant/30 text-secondary self-start sm:self-auto">
+                  {liveStreaming ? `LIVE ${Math.floor(liveSeconds / 60)}:${String(liveSeconds % 60).padStart(2, '0')}` : 'Idle'}
+                </span>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => handleTryDemo('demo-2')}
-                className="flex items-center gap-3 p-3.5 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 transition-all text-left group"
-              >
-                <div className="w-10 h-10 rounded-lg bg-secondary/10 flex items-center justify-center text-secondary flex-shrink-0 group-hover:scale-105 transition-transform">
-                  <span className="material-symbols-outlined text-[20px]">memory</span>
-                </div>
-                <div className="flex flex-col min-w-0">
-                  <span className="font-body-sm text-body-sm font-bold text-on-surface truncate group-hover:text-secondary transition-colors">
-                    Mamba State Spaces (AI Frontiers)
+              <div className="flex flex-col sm:flex-row gap-3">
+                <input
+                  type="text"
+                  disabled={liveStreaming}
+                  placeholder="Optional live recording title (e.g. Architecture Sync)"
+                  value={liveTitle}
+                  onChange={(e) => setLiveTitle(e.target.value)}
+                  className="flex-1 h-11 px-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/30 text-xs text-on-surface"
+                />
+                {liveStreaming ? (
+                  <button
+                    type="button"
+                    onClick={() => stopLiveStreamCapture(true)}
+                    className="h-11 px-6 rounded-xl bg-red-500 hover:bg-red-600 text-white text-xs font-bold flex items-center justify-center gap-2"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">stop_circle</span>
+                    Stop & Save Job
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!isAuthenticated}
+                    onClick={startLiveStreamCapture}
+                    className="h-11 px-6 rounded-xl bg-secondary text-on-secondary text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">mic</span>
+                    Start Live Stream
+                  </button>
+                )}
+              </div>
+
+              {liveStatusMsg && (
+                <div className="text-xs font-mono text-primary">{liveStatusMsg}</div>
+              )}
+
+              <div className="p-4 rounded-xl bg-surface-container-lowest border border-outline-variant/25 min-h-[160px] max-h-72 overflow-y-auto flex flex-col gap-2">
+                {liveFinals.length === 0 && !livePartial ? (
+                  <span className="text-xs text-on-surface-variant">
+                    Live captions will appear here as you speak...
                   </span>
-                  <span className="font-label-sm text-label-sm text-on-surface-variant flex items-center gap-1.5">
-                    <span className="px-1.5 py-0.2 rounded bg-secondary/20 text-secondary text-[9px] font-mono font-bold">DEMO</span>
-                    <span>38m • 2 speaker turns • 5 chapters</span>
-                  </span>
-                </div>
-              </button>
-            </div>
-          </section>
+                ) : (
+                  <>
+                    {liveFinals.map((seg, i) => (
+                      <div key={i} className="text-xs text-on-surface flex items-start gap-2">
+                        <span className="font-mono text-[10px] text-secondary shrink-0 mt-0.5">
+                          [{Math.floor((seg.start || 0) / 60)}:{String(Math.floor((seg.start || 0) % 60)).padStart(2, '0')}]
+                        </span>
+                        <span>{seg.text}</span>
+                      </div>
+                    ))}
+                    {livePartial && (
+                      <div className="text-xs text-primary/90 italic">{livePartial}</div>
+                    )}
+                  </>
+                )}
+              </div>
+            </section>
+          )}
 
           {/* Pipeline Configuration Parameters */}
           <section className="flex flex-col gap-3 p-5 rounded-xl bg-surface-container border border-outline-variant/20">
@@ -988,6 +1528,60 @@ export default function UploadPage() {
                   <option value="base">Whisper Base (Fastest)</option>
                   <option value="large-v3">Whisper Large-v3 (Studio Accuracy)</option>
                 </select>
+              </div>
+
+              {/* Output Lens Selector */}
+              <div className="flex flex-col gap-1">
+                <label className="font-label-sm text-label-sm text-on-surface-variant">
+                  Output Lens
+                </label>
+                <select
+                  aria-label="Output lens"
+                  value={outputLens}
+                  onChange={(e) => setOutputLens(e.target.value)}
+                  className="h-10 px-3 rounded-lg bg-surface-container-high border border-outline-variant/30 text-on-surface font-body-sm text-body-sm focus:outline-none focus:ring-1 focus:ring-primary"
+                >
+                  <option value="overview">Overview (Default • Summary & chapters)</option>
+                  <option value="study">Study (Notes, cue cards, quiz & Q&A)</option>
+                  <option value="meeting">Meeting (Decisions, actions & minutes)</option>
+                  <option value="podcast">Podcast (Show notes, chapters & quotes)</option>
+                </select>
+              </div>
+
+              {/* Generate Lens Now / Later Option */}
+              <div className="flex items-center justify-between gap-3 p-3 rounded-lg bg-surface-container-high/60 border border-outline-variant/20 sm:col-span-2">
+                <div className="flex flex-col">
+                  <span className="font-body-sm text-body-sm text-on-surface font-semibold">
+                    Generate Lens Output
+                  </span>
+                  <span className="font-label-sm text-label-sm text-on-surface-variant">
+                    {generateLensNow
+                      ? 'Now: automatically build the selected lens immediately after transcription finishes'
+                      : 'Later: transcribe first and generate any viewing lens on demand in Studio'}
+                  </span>
+                </div>
+                <div className="inline-flex p-0.5 rounded-lg bg-surface-container-lowest border border-outline-variant/30 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setGenerateLensNow(false)}
+                    className={`px-3 py-1 rounded-md text-xs font-bold transition-colors ${!generateLensNow
+                      ? 'bg-primary text-on-primary shadow-sm'
+                      : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                  >
+                    Later
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGenerateLensNow(true)}
+                    className={`px-3 py-1 rounded-md text-xs font-bold transition-colors ${generateLensNow
+                      ? 'bg-secondary text-on-secondary shadow-sm'
+                      : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                  >
+                    Now
+                  </button>
+                </div>
               </div>
 
               {/* Translate to English Toggle (Phase 3) */}
@@ -1017,7 +1611,7 @@ export default function UploadPage() {
               <div className="flex items-center justify-between p-3 rounded-lg bg-surface-container-high/60 border border-outline-variant/20">
                 <div className="flex flex-col">
                   <span className="font-body-sm text-body-sm text-on-surface font-semibold">
-                    Speaker Turn Detection
+                    Speaker turns
                   </span>
                   <span className="font-label-sm text-label-sm text-on-surface-variant">
                     Assign turns by pause clustering
@@ -1027,6 +1621,29 @@ export default function UploadPage() {
                   type="checkbox"
                   checked={enableDiarization}
                   onChange={(e) => setEnableDiarization(e.target.checked)}
+                  className="w-5 h-5 accent-secondary cursor-pointer"
+                />
+              </div>
+
+              {/* Optional Neural Diarization (pyannote.audio) */}
+              <div className="flex items-center justify-between p-3 rounded-lg bg-surface-container-high/60 border border-outline-variant/20">
+                <div className="flex flex-col">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-body-sm text-body-sm text-on-surface font-semibold">
+                      Neural Diarization (pyannote)
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded text-[10px] bg-primary/20 text-primary font-bold">
+                      Optional
+                    </span>
+                  </div>
+                  <span className="font-label-sm text-label-sm text-on-surface-variant">
+                    Requires ENABLE_PYANNOTE + HF_TOKEN; falls back to Speaker turns
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={enableNeuralDiarization}
+                  onChange={(e) => setEnableNeuralDiarization(e.target.checked)}
                   className="w-5 h-5 accent-secondary cursor-pointer"
                 />
               </div>
@@ -1065,6 +1682,73 @@ export default function UploadPage() {
                   onChange={(e) => setEnableFillers(e.target.checked)}
                   className="w-5 h-5 accent-secondary cursor-pointer"
                 />
+              </div>
+
+              {/* Custom Vocabulary & Per-Upload Extra Terms (Phase 6) */}
+              <div className="flex flex-col gap-3 p-3.5 rounded-lg bg-surface-container-high/60 border border-outline-variant/20 sm:col-span-2">
+                <div className="flex flex-col gap-1">
+                  <label className="font-body-sm text-body-sm text-on-surface font-semibold">
+                    Custom Vocabulary / Domain Terms (Optional)
+                  </label>
+                  <span className="font-label-sm text-label-sm text-on-surface-variant">
+                    Comma-separated names, acronyms, or jargon passed to Faster-Whisper for accurate spelling.
+                  </span>
+                  <input
+                    type="text"
+                    value={extraVocabInput}
+                    onChange={(e) => setExtraVocabInput(e.target.value)}
+                    placeholder="e.g., TextTiling, Faster-Whisper, INT8, Elena Vance"
+                    className="mt-1 h-9 px-3 rounded-lg bg-surface-container-lowest border border-outline-variant/30 text-xs text-on-surface focus:outline-none focus:border-primary"
+                  />
+                </div>
+
+                {isAuthenticated && (
+                  <div className="flex flex-col gap-2 pt-2 border-t border-outline-variant/20">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-on-surface-variant">
+                        Saved Library Vocabulary ({savedVocabulary.length})
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={newVocabTerm}
+                          onChange={(e) => setNewVocabTerm(e.target.value)}
+                          onKeyDown={(e) => e.key === 'Enter' && handleSaveVocabTerm()}
+                          placeholder="Save persistent term..."
+                          className="h-7 px-2 rounded bg-surface-container-lowest border border-outline-variant/30 text-[11px] text-on-surface focus:outline-none focus:border-secondary"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSaveVocabTerm}
+                          className="h-7 px-2.5 rounded bg-secondary text-on-secondary text-[11px] font-bold"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </div>
+
+                    {savedVocabulary.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {savedVocabulary.map((item) => (
+                          <span
+                            key={item.term_id}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container-highest border border-outline-variant/30 text-[11px] text-on-surface"
+                          >
+                            {item.term}
+                            <button
+                              type="button"
+                              aria-label={`Remove ${item.term}`}
+                              onClick={() => handleDeleteVocabTerm(item.term_id)}
+                              className="text-on-surface-variant hover:text-red-400 flex items-center"
+                            >
+                              <span className="material-symbols-outlined text-[12px]">close</span>
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </section>

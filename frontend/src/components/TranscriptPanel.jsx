@@ -15,6 +15,7 @@ export default function TranscriptPanel({
   onSeek,
   onRenameSpeaker,
   onEditSentence,
+  readOnly = false,
 }) {
   const [searchQuery, setSearchQuery] = useState('')
   const [editingSpeaker, setEditingSpeaker] = useState(null) // e.g. "Speaker 1"
@@ -144,9 +145,11 @@ export default function TranscriptPanel({
               {matchingIndices.length} {matchingIndices.length === 1 ? 'match' : 'matches'}
             </span>
           )}
-          <span className="font-label-sm text-[11px] text-on-surface-variant bg-surface-container px-2 py-1 rounded border border-outline-variant/30">
-            Click speaker badge to rename • Click pencil to edit text
-          </span>
+          {!readOnly && (
+            <span className="font-label-sm text-[11px] text-on-surface-variant bg-surface-container px-2 py-1 rounded border border-outline-variant/30">
+              Click speaker badge to rename • Click pencil to edit text
+            </span>
+          )}
         </div>
       </div>
 
@@ -215,22 +218,34 @@ export default function TranscriptPanel({
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 mb-1">
                   {seg.speaker && (
-                    <button
-                      type="button"
-                      onClick={(e) => handleStartRename(e, seg.speaker)}
-                      title="Click to rename speaker across all occurrences"
-                      className={`font-mono text-[10px] uppercase font-bold px-2 py-0.5 rounded-full border transition-all hover:scale-105 active:scale-95 flex items-center gap-1 ${
-                        isSpeaker2
-                          ? 'bg-tertiary/15 text-tertiary border-tertiary/30 hover:border-tertiary'
-                          : 'bg-primary/15 text-primary border-primary/30 hover:border-primary'
-                      }`}
-                    >
-                      <span>{seg.speaker}</span>
-                      <span className="material-symbols-outlined text-[10px] opacity-60">edit</span>
-                    </button>
+                    readOnly ? (
+                      <span
+                        className={`font-mono text-[10px] uppercase font-bold px-2 py-0.5 rounded-full border flex items-center gap-1 ${
+                          isSpeaker2
+                            ? 'bg-tertiary/15 text-tertiary border-tertiary/30'
+                            : 'bg-primary/15 text-primary border-primary/30'
+                        }`}
+                      >
+                        <span>{seg.speaker}</span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => handleStartRename(e, seg.speaker)}
+                        title="Click to rename speaker across all occurrences"
+                        className={`font-mono text-[10px] uppercase font-bold px-2 py-0.5 rounded-full border transition-all hover:scale-105 active:scale-95 flex items-center gap-1 ${
+                          isSpeaker2
+                            ? 'bg-tertiary/15 text-tertiary border-tertiary/30 hover:border-tertiary'
+                            : 'bg-primary/15 text-primary border-primary/30 hover:border-primary'
+                        }`}
+                      >
+                        <span>{seg.speaker}</span>
+                        <span className="material-symbols-outlined text-[10px] opacity-60">edit</span>
+                      </button>
+                    )
                   )}
 
-                  {!isEditingThis && (
+                  {!readOnly && !isEditingThis && (
                     <button
                       type="button"
                       onClick={(e) => handleStartEditSentence(e, idx, seg.text)}

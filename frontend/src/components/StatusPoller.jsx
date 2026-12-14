@@ -1,11 +1,11 @@
 import React from 'react'
 
 const STAGES = [
-  { key: 'queued',       label: 'Queued',        icon: '⏳' },
-  { key: 'transcribing', label: 'Transcribing',  icon: '🎙️' },
-  { key: 'segmenting',   label: 'Finding chapters', icon: '🧩' },
-  { key: 'summarizing',  label: 'Summarising',   icon: '✍️' },
-  { key: 'done',         label: 'Complete',       icon: '✅' },
+  { key: 'queued',       label: 'Queued',           icon: 'schedule' },
+  { key: 'transcribing', label: 'Transcribing',     icon: 'mic' },
+  { key: 'segmenting',   label: 'Finding chapters', icon: 'segment' },
+  { key: 'summarizing',  label: 'Synthesizing',     icon: 'auto_awesome' },
+  { key: 'done',         label: 'Complete',         icon: 'check_circle' },
 ]
 
 const STAGE_ORDER = STAGES.map(s => s.key)
@@ -48,7 +48,6 @@ export default function StatusPoller({ status, error }) {
             transition: 'all 0.3s ease',
             animation: isActive ? 'fadeIn 0.4s ease' : 'none',
           }}>
-            {/* Track dot */}
             <div style={{
               width: '28px', height: '28px',
               borderRadius: '50%',
@@ -67,7 +66,13 @@ export default function StatusPoller({ status, error }) {
               transition: 'all 0.3s ease',
               flexShrink: 0,
             }}>
-              {isDone ? '✓' : isActive ? <span className="spinner" style={{width:14,height:14}} /> : stage.icon}
+              {isDone ? (
+                <span className="material-symbols-outlined text-[15px]" style={{ color: 'var(--success)' }}>check</span>
+              ) : isActive ? (
+                <span className="spinner" style={{ width: 14, height: 14 }} />
+              ) : (
+                <span className="material-symbols-outlined text-[15px]" style={{ color: 'var(--text-secondary)' }}>{stage.icon}</span>
+              )}
             </div>
 
             <div style={{ flex: 1 }}>
@@ -97,8 +102,12 @@ export default function StatusPoller({ status, error }) {
           borderRadius: 'var(--r-md)',
           color: 'var(--error)',
           fontSize: '13px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
         }}>
-          ⚠ Processing failed: {error || 'Unknown error'}
+          <span className="material-symbols-outlined text-[16px]">warning</span>
+          <span>Processing failed: {error || 'Unknown error'}</span>
         </div>
       )}
     </div>
