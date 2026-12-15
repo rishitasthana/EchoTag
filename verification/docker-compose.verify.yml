@@ -1,0 +1,61 @@
+# Isolated override compose file for `docker compose -p echotag_verify -f docker-compose.yml -f verification/docker-compose.verify.yml`
+# Protects existing containers, volumes, ports (3000, 8000, 27017, 6379), and backend/.env.
+services:
+  mongodb:
+    container_name: !reset null
+    ports: !override
+      - "27027:27017"
+    volumes: !override
+      - echotag_verify_mongo_data:/data/db
+
+  redis:
+    container_name: !reset null
+    ports: !override
+      - "6390:6379"
+    volumes: !override
+      - echotag_verify_redis_data:/data
+
+  backend:
+    container_name: !reset null
+    env_file:
+      - verification/.env.verify
+    environment: !override
+      - MONGO_URI=mongodb://mongodb:27017
+      - REDIS_URL=redis://redis:6379/0
+      - UPLOAD_DIR=/app/uploads
+    ports: !override
+      - "18000:8000"
+    volumes: !override
+      - echotag_verify_uploads:/app/uploads
+      - echotag_verify_watch:/app/watch_dir
+      - echotag_verify_hf_cache:/root/.cache/huggingface
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  worker:
+    container_name: !reset null
+    env_file:
+      - verification/.env.verify
+    environment: !override
+      - MONGO_URI=mongodb://mongodb:27017
+      - REDIS_URL=redis://redis:6379/0
+      - UPLOAD_DIR=/app/uploads
+    volumes: !override
+      - echotag_verify_uploads:/app/uploads
+      - echotag_verify_watch:/app/watch_dir
+      - echotag_verify_hf_cache:/root/.cache/huggingface
+
+  frontend:
+    container_name: !reset null
+    ports: !override
+      - "13000:80"
+
+volumes:
+  echotag_verify_mongo_data:
+  echotag_verify_redis_data:
+  echotag_verify_uploads:
+  echotag_verify_watch:
+  echotag_verify_hf_cache:

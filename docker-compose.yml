@@ -49,6 +49,7 @@ services:
       - "8000:8000"
     environment:
       - MONGO_URI=mongodb://mongodb:27017
+      - MONGO_DB_NAME=echotag
       - REDIS_URL=redis://redis:6379/0
       - UPLOAD_DIR=/app/uploads
       - WHISPER_MODEL_SIZE=small
@@ -71,6 +72,7 @@ services:
     command: ["celery", "-A", "app.worker.celery_app", "worker", "--pool=solo", "--loglevel=info"]
     environment:
       - MONGO_URI=mongodb://mongodb:27017
+      - MONGO_DB_NAME=echotag
       - REDIS_URL=redis://redis:6379/0
       - UPLOAD_DIR=/app/uploads
       - WHISPER_MODEL_SIZE=small

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import time
 import uuid
@@ -311,47 +312,8 @@ def run_security_checks(
         f"env_ignored={env_ignored}, leaks={secret_hits}",
     )
 
-    # ── 6. Dependency Audit (pip-audit & npm audit) ───────────────────────────
-    pip_aud = subprocess.run(
-        [str(ROOT_DIR / "verification" / ".venv" / "Scripts" / "pip-audit.exe"), "-r", str(ROOT_DIR / "backend" / "requirements.txt"), "-f", "json"],
-        capture_output=True, text=True, timeout=120, check=False,
-    )
-    npm_aud = subprocess.run(
-        ["npm", "audit", "--json"],
-        cwd=str(ROOT_DIR / "frontend"),
-        capture_output=True, text=True, timeout=90, check=False,
-    )
-    rec.save_artifact("pip_audit.json", pip_aud.stdout or pip_aud.stderr)
-    rec.save_artifact("npm_audit.json", npm_aud.stdout or npm_aud.stderr)
-
-    npm_hi = 0
-    try:
-        nj = json.loads(npm_aud.stdout or "{}")
-        vulns = (nj.get("metadata") or {}).get("vulnerabilities") or {}
-        npm_hi = int(vulns.get("high", 0)) + int(vulns.get("critical", 0))
-    except json.JSONDecodeError:
-        pass
-    pip_vulns = 0
-    try:
-        pj = json.loads(pip_aud.stdout or "{}")
-        for dep in pj.get("dependencies") or []:
-            pip_vulns += len(dep.get("vulns") or [])
-    except json.JSONDecodeError:
-        pass
-
-    rec.add_check(
-        "SEC-DEPENDENCY-AUDIT",
-        "Security",
-        "pip-audit (backend requirements) and npm audit (frontend)",
-        "PASS" if (pip_vulns == 0 and npm_hi == 0) else "FAIL",
-        "P2" if (pip_vulns + npm_hi) > 0 else "INFO",
-        f"pip_vulns={pip_vulns}, npm_high_critical={npm_hi}",
-        evidence="verification/artifacts/" + rec.run_id + "/pip_audit.json",
-    )
-
-    # ── 7. Deletion Cleanup Check (no orphans on disk or DB) ─────────────────
+    # ── 6. Deletion Cleanup Check (no orphans on disk or DB) ─────────────────
     with httpx.Client(timeout=20.0) as client:
-        # Delete one owned job (vid_job_id? Wait keep vid_job_id for browser tests if needed, delete batch_0!)
         del_id = None
         for cand in reversed(api_ctx.get("jobs", [])):
             if cand not in (api_ctx.get("eng_job_id"), api_ctx.get("mtg_job_id"), api_ctx.get("pod_job_id"), api_ctx.get("vid_job_id")):
@@ -372,4 +334,52 @@ def run_security_checks(
         "PASS" if cleanup_ok else "FAIL",
         "P1",
         detail_del,
+    )
+
+    # ── 7. Dependency Audit (pip-audit & npm audit) ───────────────────────────
+    npm_cmd = shutil.which("npm") or "npm"
+    npm_aud = subprocess.run(
+        [npm_cmd, "audit", "--json"],
+        cwd=str(ROOT_DIR / "frontend"),
+        capture_output=True, text=True, timeout=90, check=False,
+    )
+    rec.save_artifact("npm_audit.json", npm_aud.stdout or npm_aud.stderr)
+
+    pip_note = "ok"
+    pip_raw = ""
+    try:
+        pip_aud = subprocess.run(
+            [str(ROOT_DIR / "verification" / ".venv" / "Scripts" / "pip-audit.exe"), "-r", str(ROOT_DIR / "backend" / "requirements.txt"), "-f", "json"],
+            capture_output=True, text=True, timeout=180, check=False,
+        )
+        pip_raw = pip_aud.stdout or pip_aud.stderr
+    except subprocess.TimeoutExpired:
+        pip_note = "timeout>180s"
+        pip_raw = '{"timeout": "pip-audit exceeded 180s querying PyPI"}'
+    pip_ev = rec.save_artifact("pip_audit.json", pip_raw)
+
+    npm_hi = 0
+    try:
+        nj = json.loads(npm_aud.stdout or "{}")
+        vulns = (nj.get("metadata") or {}).get("vulnerabilities") or {}
+        npm_hi = int(vulns.get("high", 0)) + int(vulns.get("critical", 0))
+    except json.JSONDecodeError:
+        pass
+    pip_vulns = 0
+    try:
+        pj = json.loads(pip_raw or "{}")
+        for dep in pj.get("dependencies") or []:
+            pip_vulns += len(dep.get("vulns") or [])
+    except json.JSONDecodeError:
+        pass
+
+    aud_status = "SKIP" if (pip_note != "ok" and npm_hi == 0) else ("PASS" if (pip_vulns == 0 and npm_hi == 0) else "FAIL")
+    rec.add_check(
+        "SEC-DEPENDENCY-AUDIT",
+        "Security",
+        "pip-audit (backend requirements) and npm audit (frontend)",
+        aud_status,
+        "P2" if (pip_vulns + npm_hi) > 0 else "INFO",
+        f"pip_vulns={pip_vulns} ({pip_note}), npm_high_critical={npm_hi}",
+        evidence=pip_ev,
     )

@@ -1,210 +1,229 @@
 <p align="center">
-  <img src="frontend/public/logo-banner.png" alt="EchoTag — Audio Intelligence Platform" width="600" style="border-radius: 12px;" />
+  <img src="frontend/public/logo-banner.png" alt="EchoTag — Audio and Video Intelligence Platform" width="600" style="border-radius: 12px;" />
 </p>
 
-# EchoTag — Audio Intelligence Platform
+# EchoTag — Audio & Video Intelligence Platform
 
-**Executive audio intelligence & chapter navigator.** Upload a podcast, lecture, or meeting recording and get:
+[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue.svg)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.111+-009688.svg)](https://fastapi.tiangolo.com/)
+[![React](https://img.shields.io/badge/React-19.2-61DAFB.svg)](https://react.dev/)
+[![Tailwind CSS](https://img.shields.io/badge/TailwindCSS-v4-38B2AC.svg)](https://tailwindcss.com/)
+[![Whisper](https://img.shields.io/badge/ASR-faster--whisper-orange.svg)](https://github.com/SYSTRAN/faster-whisper)
+[![PWA](https://img.shields.io/badge/PWA-Offline%20Read--Only-7c3aed.svg)](frontend/vite.config.js)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
--  Word/sentence-level timestamped transcript
--  Semantically coherent auto-chapters (topic-shift detection via sentence embeddings)
--  AI-generated title and summary per chapter  
-- Filler word markers (um, uh, like, you know…)
-- Dead air detection
-- Interactive player with karaoke-style transcript sync and clickable chapter sidebar
+**EchoTag** is a local-first **audio and video intelligence platform** built around accurate speech transcription, adaptive semantic chaptering, cross-recording search, and timestamp-grounded Q&A. Every processed recording can be viewed through four modular lenses on top of its chapters: **Overview**, **Study**, **Meeting**, and **Podcast**.
 
----
-
-## Tech Stack
-
-| Layer | Tech |
-|---|---|
-| API | FastAPI + Python 3.11 |
-| Queue | Celery + Redis |
-| Database | MongoDB (motor async driver) |
-| ASR | `faster-whisper` (CTranslate2 CPU-optimised) |
-| Embeddings | `all-MiniLM-L6-v2` (sentence-transformers) |
-| Summarisation | `sshleifer/distilbart-cnn-12-6` |
-| Silence detection | `librosa` |
-| Audio normalisation | `ffmpeg` |
-| Frontend | React + Vite |
+Everything works **100% offline out of the box** using built-in local models (`faster-whisper`, `all-MiniLM-L6-v2`, `sshleifer/distilbart-cnn-12-6`, local lexicon/regex NLP), with optional upgrades for cloud LLMs (**Gemini** / **OpenAI**), neural diarization (`pyannote.audio`), spaCy NER, and VADER sentiment.
 
 ---
 
-## Prerequisites
+## Core Capabilities
 
-Install these before running:
+- **Transcription & Custom Vocabulary**: CTranslate2 `faster-whisper` ASR (`tiny`–`large-v3`), optional direct-to-English translation (`task="translate"`), per-user and per-upload vocabulary hotwords (`initial_prompt` / `hotwords`), and HTTP Range (`206`) media streaming under `/api/v1/media/{job_id}`.
+- **Semantic Chaptering & Chapter Editor**: TextTiling depth-score segmentation over sliding MiniLM sentence windows, interactive chapter rename/split/merge with selective summary recomputation, scene-detected video keyframes / audio waveform thumbnails, and cross-recording **Related Chapters** discovery.
+- **Four Modular Lenses**:
+  - **Overview**: Variable-length summary (`tldr`, `bullets`, `detailed` with optional translation), action items, chapters, and density heatmap scrubber.
+  - **Study**: Plain-English explanations, structured notes & glossary, cue cards, interactive 4-option MCQs, and Q&A bank generated per chapter with Pydantic validation.
+  - **Meeting**: Decisions, action items with owners & due dates, follow-ups, and structured minutes.
+  - **Podcast**: Episode show notes, YouTube-formatted `"00:00 Title"` chapter lists, and substring-verified verbatim quotable moments.
+- **Knowledge, Navigation & Analytics**:
+  - Entity index (`/entities`) across recordings (people, orgs, places, dates, numbers).
+  - Semantic topic playlists (`/playlists`) with sequential queue playback, two-recording comparison (`/compare`), and FFmpeg custom clip export (`/clips`, capped at 10 minutes).
+  - Speaker-filtered grounded Q&A (`"what did <speaker> say about ..."`), fluent telemetry (fillers, dead air, talk-time), and 60s sentiment timeline charts.
+- **Live Capture & Offline PWA**:
+  - Browser `AudioWorklet` 16kHz PCM streaming over `/ws/live` with energy VAD, `tiny`/`base` Whisper live captions, concurrency/duration caps, and automatic pipeline queuing on stop.
+  - Installable PWA shell (`vite-plugin-pwa`) caching UI assets + opened transcripts/chapters/notes for read-only offline reading without ever caching media files, tokens, or API keys.
+- **Automation, Privacy & Integrations (`Settings > API`)**:
+  - Scoped SHA-256 hashed API keys (`X-API-Key` with `read`/`write` scopes & per-key rate limits).
+  - HMAC-SHA256 signed webhooks (`job.completed`, `job.failed`) with SSRF validation, delivery logs, and Celery backoff retries.
+  - Podcast RSS feed subscriptions (`feedparser`, `guid + SHA-256` deduplication) and optional `WATCH_DIR` folder ingestion.
+  - Non-destructive PII redaction (`?redact=true`) for transcript views, shared links, and exports.
+  - Optional SMTP email digests, Slack incoming webhooks, and Notion Markdown-to-blocks export.
 
-- **Python 3.11** — [python.org](https://www.python.org/downloads/)
-- **Node.js 18+** — [nodejs.org](https://nodejs.org/)
-- **Redis** — [redis.io/docs/getting-started](https://redis.io/docs/getting-started/) or via Docker
-- **MongoDB** — [mongodb.com/try/download](https://www.mongodb.com/try/download/community) or via Docker
-- **FFmpeg** — on PATH ([ffmpeg.org](https://ffmpeg.org/download.html))
+---
 
-### Quickest way to get Redis + MongoDB (Docker)
-```bash
-docker-compose up -d
+## System Architecture
+
+```mermaid
+flowchart TD
+    subgraph Client ["Frontend PWA (React 19 + Vite 8 + Tailwind CSS v4)"]
+        Home["Home / Explore / Entities / Playlists / Compare"]
+        Upload["Upload / URL / Mic / Live AudioWorklet (/ws/live)"]
+        Studio["Player Studio (Overview, Study, Meeting, Podcast Lenses)"]
+        Settings["Settings UI (API Keys, Webhooks, RSS, Integrations)"]
+        SW["Workbox SW + Read-Only Offline Cache"]
+    end
+
+    subgraph API ["FastAPI Backend (/api/v1 & /ws/live)"]
+        Auth["auth.py (JWT + Scoped X-API-Key + Rate Limits)"]
+        Routes["routes.py (Media 206, Lenses, Search, Clips, Automation, WS)"]
+        Exports["exports.py (Per-Lens PPTX, DOCX, HTML, MD, SRT, VTT, Redaction)"]
+    end
+
+    subgraph QueueAndStorage ["Storage & Async Workers"]
+        Mongo[(MongoDB: jobs, users, api_keys, webhooks, subscriptions)]
+        Redis[(Redis Broker + Beat Scheduler)]
+        Disk[(UPLOAD_DIR: media, thumbnails, normalized WAVs)]
+    end
+
+    subgraph Pipeline ["Audio/NLP Processing Pipeline"]
+        ASR["ffmpeg + faster-whisper (Vocab Prompting + Live VAD)"]
+        NLP["MiniLM TextTiling + DistilBART + Entities + Density + Sentiment"]
+        Lenses["Map-Reduce Lens Generators (Local / Gemini / OpenAI)"]
+        Hooks["Webhooks + RSS Poller + Email / Slack / Notion"]
+    end
+
+    Client --> API
+    Client --> SW
+    API --> Mongo
+    API --> Redis
+    API --> Disk
+    Redis --> Pipeline
+    Pipeline --> Mongo
+    Pipeline --> Disk
+    Pipeline --> Hooks
 ```
 
 ---
 
-## Setup
+## Environment Variables (`backend/.env`)
 
-### Backend
+Copy `backend/.env.example` to `backend/.env` before running locally or via Docker Compose. Secrets stay strictly server-side and are never returned to the frontend.
 
-```bash
-cd backend
-
-# Create virtual environment
-python -m venv .venv
-.venv\Scripts\activate          # Windows
-# source .venv/bin/activate     # Linux/Mac
-
-# Install CPU-only torch FIRST (avoids downloading 2.5 GB CUDA build)
-pip install torch --index-url https://download.pytorch.org/whl/cpu
-
-# Install remaining dependencies
-pip install -r requirements.txt
-
-# Download NLTK punkt tokenizer (one-time)
-python -c "import nltk; nltk.download('punkt_tab')"
-
-# Copy environment config
-copy .env.example .env          # Windows
-# cp .env.example .env          # Linux/Mac
-```
-
-### Frontend
-
-```bash
-cd frontend
-npm install
-```
-
----
-
-## Running
-
-Open **three separate terminals**:
-
-**Terminal 1 — FastAPI server:**
-```bash
-cd backend
-.venv\Scripts\activate
-uvicorn app.main:app --reload --port 8000
-```
-
-**Terminal 2 — Celery worker (Windows):**
-```bash
-cd backend
-.venv\Scripts\activate
-celery -A app.worker.celery_app worker --pool=solo --loglevel=info
-```
-> `--pool=solo` is required on Windows (no `fork()`). On Linux/Mac, omit it.
-
-**Terminal 3 — Frontend dev server:**
-```bash
-cd frontend
-npm run dev
-```
-
-Open **http://localhost:5173** in your browser.
-
----
-
-## Configuration
-
-All tunable constants live in `backend/.env`. Key settings:
-
-| Variable | Default | Notes |
+| Variable | Default | Description |
 |---|---|---|
-| `WHISPER_MODEL_SIZE` | `small` | `tiny/base/small/medium/large-v2`. Larger = better quality, slower. |
-| `SIMILARITY_PERCENTILE` | `25` | Controls chapter density. Lower = more chapters. |
-| `SENTENCE_WINDOW` | `3` | Embedding sliding window half-width. |
-| `MIN_CHAPTER_DURATION` | `30` | Minimum chapter length in seconds. |
-| `MIN_SILENCE_DURATION_S` | `2.0` | Minimum silence to flag as dead air. |
-| `MAX_UPLOAD_SIZE_MB` | `500` | Hard upload size cap. |
-| `MAX_DURATION_S` | `7200` | Hard audio duration cap (2 hours). |
+| `MONGO_URI` | `mongodb://localhost:27017` | MongoDB connection string |
+| `MONGO_DB_NAME` | `echotag` | MongoDB database name |
+| `REDIS_URL` | `redis://localhost:6379/0` | Redis URL for Celery broker & beat scheduler |
+| `UPLOAD_DIR` | `./uploads` | Local storage root for media, WAVs, and chapter thumbnails |
+| `BENCHMARK_RESULTS_PATH` | `./benchmark_results.json` | JSON report path read by `/api/v1/evaluation` |
+| `WHISPER_MODEL_SIZE` | `small` | Default batch ASR model (`tiny`, `base`, `small`, `medium`, `large-v2`, `large-v3`) |
+| `WHISPER_DEVICE` | `cpu` | Inference device (`cpu` or `cuda`) |
+| `WHISPER_COMPUTE_TYPE` | `int8` | CTranslate2 quantization type |
+| `SIMILARITY_PERCENTILE` | `25` | Adaptive TextTiling depth percentile for chapter boundaries |
+| `SENTENCE_WINDOW` | `3` | Sliding sentence window half-width for embeddings |
+| `MIN_CHAPTER_DURATION` | `30` | Minimum chapter length in seconds before merging |
+| `SILENCE_THRESHOLD_DB` | `40` | Librosa silence threshold for dead-air detection |
+| `MIN_SILENCE_DURATION_S` | `2.0` | Minimum dead-air stretch in seconds |
+| `MAX_UPLOAD_SIZE_MB` | `500` | Maximum uploaded file size (MB) |
+| `MAX_DURATION_S` | `7200` | Maximum media duration in seconds (2 hours) |
+| `MAX_CLIP_DURATION_S` | `600` | Maximum on-demand FFmpeg clip export length (10 minutes) |
+| `DENSITY_WINDOW_S` | `30` | Window size in seconds for scrubber density heatmap |
+| `WHISPER_PROMPT_MAX_CHARS` | `600` | Character limit for custom vocabulary `initial_prompt` / hotwords |
+| `RELATED_CHAPTERS_MIN_SCORE` | `0.30` | Minimum cosine similarity for cross-recording chapter links |
+| `RELATED_CHAPTERS_TOP_N` | `5` | Maximum related chapters returned per chapter |
+| `AUTH_RATE_LIMIT_PER_MIN` | `20` | Per-IP rate limit on `/auth/login` and `/auth/demo` |
+| `ASK_RATE_LIMIT_PER_MIN` | `30` | Per-user rate limit on `/jobs/{id}/ask` |
+| `LENS_RATE_LIMIT_PER_MIN` | `15` | Per-user rate limit on lens generation, webhook/RSS checks & integration actions |
+| `API_KEY_RATE_LIMIT_PER_MIN` | `60` | Default per-key rate limit for `X-API-Key` requests |
+| `RSS_MAX_FEEDS_PER_USER` | `10` | Maximum RSS subscriptions allowed per user |
+| `RSS_MAX_EPISODES_PER_POLL` | `3` | Maximum new episodes ingested per subscription poll |
+| `RSS_POLL_INTERVAL_MINUTES` | `15` | Celery Beat polling cadence for RSS feeds |
+| `WATCH_DIR` | `""` | Optional local/mounted directory for automatic ingestion (off when blank) |
+| `LIVE_WHISPER_MODEL_SIZE` | `tiny` | Whisper model used by `/ws/live` (`tiny` or `base`) |
+| `LIVE_MAX_CONCURRENT_SESSIONS` | `2` | Maximum simultaneous `/ws/live` streams per user |
+| `LIVE_MAX_DURATION_S` | `1800` | Hard capture duration cap per live stream (seconds) |
+| `LIVE_SAMPLE_RATE` | `16000` | PCM sample rate expected by `/ws/live` (Hz) |
+| `LIVE_CHUNK_STEP_S` | `2.0` | Seconds of audio between live partial transcription updates |
+| `CORS_ORIGINS` | `["http://localhost:5173"]` | Allowed frontend origins |
 
 ---
 
-## API Endpoints
+## Optional Features & Feature Flags
 
-| Method | Path | Description |
+EchoTag runs offline cleanly using only `backend/requirements.txt`. Enable optional capabilities by installing extras and setting their flags in `backend/.env`:
+
+| Feature | Flags / Env Vars | Behavior When Disabled or Missing |
 |---|---|---|
-| `POST` | `/api/v1/upload` | Upload audio file → returns `job_id` |
-| `GET` | `/api/v1/status/{job_id}` | Poll processing status |
-| `GET` | `/api/v1/results/{job_id}` | Fetch full results |
-| `GET` | `/api/v1/audio/{job_id}` | Stream audio file |
-| `GET` | `/health` | Health check |
+| **Cloud LLM Upgrades** | `GEMINI_API_KEY`, `GEMINI_MODEL`, `OPENAI_API_KEY`, `OPENAI_MODEL` | Falls back to deterministic offline local NLP generators |
+| **spaCy Entity NER & PII** | `ENABLE_SPACY_NER=true`, `SPACY_MODEL=en_core_web_sm` | Falls back to regex/heuristic extraction & redaction |
+| **Pyannote Neural Diarization** | `ENABLE_PYANNOTE=true`, `HF_TOKEN=...` | Falls back to `"Speaker turns"` pause-based diarization with UI notice |
+| **VADER / Transformer Sentiment** | `ENABLE_SENTIMENT_MODEL=true` | Uses offline deterministic lexicon sentiment scoring |
+| **SMTP Email Digests** | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_USE_TLS` | Email digest sends return a clear setup error until configured |
+| **Slack / Notion / Signing** | `SLACK_DEFAULT_WEBHOOK_URL`, `NOTION_API_KEY`, `NOTION_DEFAULT_PARENT_PAGE_ID`, `INTEGRATIONS_SECRET` | Users can configure per-account encrypted overrides in `Settings > Integrations` |
 
 ---
 
-## Pipeline Stages
+## Running with Docker Compose
 
+Run MongoDB, Redis, FastAPI backend, Celery worker, and React production build with one command:
+
+```bash
+# Optional: create backend/.env from backend/.env.example first
+docker compose up --build -d
 ```
-upload → normalise (ffmpeg 16kHz mono WAV)
-       → transcribe (faster-whisper small)
-       → split sentences (nltk.sent_tokenize + timestamp interpolation)
-       → segment chapters (all-MiniLM-L6-v2 + adaptive percentile threshold)
-       → summarise chapters (distilbart-cnn-12-6)
-       → detect fillers (regex on word timestamps)
-       → detect dead air (librosa)
-       → persist to MongoDB
-       → status = "done"
-```
+
+- **Web App (Nginx)**: `http://localhost:3000`
+- **Backend API & OpenAPI Docs**: `http://localhost:8000/docs`
+- To also run Celery Beat for scheduled cleanup and Podcast RSS polling:
+  ```bash
+  docker compose run -d --no-deps backend celery -A app.worker.celery_app beat --loglevel=info
+  ```
 
 ---
 
-## Project Structure
+## Running Locally (Development)
 
+```bash
+# 1. Backend API (port 8000)
+cd backend
+.venv\Scripts\uvicorn app.main:app --host 127.0.0.1 --port 8000
+
+# 2. Celery Worker (optional — FastAPI falls back to background threads)
+cd backend
+.venv\Scripts\celery -A app.worker.celery_app worker --pool=solo --loglevel=info
+
+# 3. Frontend Vite Dev Server (port 5173)
+cd frontend
+npm run dev -- --host 127.0.0.1 --port 5173
 ```
-EchoTag/
-├── backend/
-│   ├── app/
-│   │   ├── core/          # config, database, storage
-│   │   ├── api/v1/        # routes, schemas
-│   │   ├── models/        # job CRUD
-│   │   └── worker/        # Celery app + tasks
-│   ├── pipeline/          # ML stages (each independently testable)
-│   │   ├── audio_normalizer.py
-│   │   ├── transcription.py
-│   │   ├── sentence_splitter.py
-│   │   ├── segmentation.py
-│   │   ├── summarization.py
-│   │   ├── filler_detection.py
-│   │   └── dead_air.py
-│   └── scripts/
-│       └── test_segmentation.py   # standalone chapter detection tester
-├── frontend/
-│   └── src/
-│       ├── pages/          # UploadPage, PlayerPage
-│       ├── components/     # AudioPlayer, ChapterSidebar, TranscriptPanel, StatusPoller
-│       ├── hooks/          # useJobStatus (polling)
-│       ├── api/            # client.js (axios)
-│       └── styles/         # index.css (full design system)
-└── docker-compose.yml      # Redis + MongoDB
-```
+
+Open `http://127.0.0.1:5173`, click **Try Demo Account** in the header (seeds a real completed recording automatically), or sign up and upload media.
 
 ---
 
-## Known Limitations (MVP)
+## Running Tests & Benchmarks
 
-- **Title generation** uses extractive truncation of the summary (first ~8 words). This can produce awkward mid-thought titles. The `_generate_title()` function in `summarization.py` is a clean swap point — replace it with a headline model or LLM call without touching any other code.
-- **`uploads/` directory grows unbounded.** Files are never cleaned up in the MVP. Add a TTL cleanup job (e.g., delete job dirs older than 7 days) when needed. The `delete_audio(job_id)` stub in `storage.py` is the right place to call.
-- **Celery `--pool=solo`** on Windows runs one task at a time. Use `gevent` or `eventlet` for Windows production concurrency, or deploy on Linux with the default `prefork` pool.
-- **CPU-only inference.** `faster-whisper` and sentence-transformers will use GPU automatically if available — change `WHISPER_DEVICE=cuda` in `.env`.
+### Test Suites & Linting
 
----
+```bash
+# Backend pytest suite (requires MongoDB running locally)
+cd backend
+.\.venv\Scripts\pytest tests/ -v
 
-## Testing Segmentation
+# Backend linter
+ruff check backend/
 
-To tune chapter detection parameters without running the full pipeline:
+# Frontend linter & PWA production build
+cd frontend
+npm run lint
+npm run build
+```
+
+### ASR & Chapter Segmentation Benchmark
+
+Run the scientific benchmark (`WER`, `Pk`, `WindowDiff`) to generate `./benchmark_results.json` read by `/about/evaluation`:
 
 ```bash
 cd backend
-.venv\Scripts\activate
-python scripts/test_segmentation.py --transcript path/to/transcript.json
+.\.venv\Scripts\python -m pipeline.evaluation
 ```
 
-The script loads any `[{start, end, text}]` JSON file (e.g. from `/api/v1/results/{job_id}` → `.transcript`), runs segmentation with your current `.env` settings, and prints detected chapters with timing and similarity curve stats.
+Then visit `http://127.0.0.1:5173/about/evaluation` (or `GET /api/v1/evaluation`).
+
+---
+
+## Known Limitations
+
+- **CPU ASR & Summarization Throughput**: Running `faster-whisper small` + `distilbart-cnn-12-6` on CPU (`int8`) is well suited for development and single-node use; long 1–2 hour recordings take several minutes unless GPU (`WHISPER_DEVICE=cuda`) or a cloud LLM (`GEMINI_API_KEY` / `OPENAI_API_KEY`) is enabled.
+- **Speaker Attribution**: Without `ENABLE_PYANNOTE=true` and `pyannote.audio` installed, speaker diarization uses acoustic pause gaps (**Speaker turns**) rather than neural voiceprint clustering.
+- **In-Process Sliding-Window Rate Limiting**: Built-in rate limiting in `app/core/rate_limit.py` uses in-memory per-process buckets; horizontally scaled multi-worker API deployments should place Redis or an API gateway in front.
+- **Local Filesystem Media Storage**: Uploaded media, WAVs, and thumbnails live under `UPLOAD_DIR` rather than an object store (S3/GCS), with daily retention cleanup handled by Celery Beat (`JOB_TTL_DAYS`).
+- **Offline PWA Scope**: For privacy and storage bounds, the PWA caches only the UI shell and the most recent 10 opened recordings' transcripts/chapters/notes in read-only mode — binary audio/video files, tokens, API keys, and webhook/integration secrets are never cached offline.
+
+---
+
+## License
+
+Licensed under the MIT License. See [LICENSE](LICENSE) for details.
