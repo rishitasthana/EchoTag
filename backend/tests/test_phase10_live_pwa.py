@@ -100,14 +100,31 @@ def test_websocket_live_auth_stream_partials_save_and_duration_limit(monkeypatch
             assert exc.code == 4401
         assert raised
 
-        # 2. Authenticated WebSocket streams PCM chunks -> emits partials -> stops & queues job
+        # Main JWT in ?token= URL param must also be rejected (4401)
+        for ws_ep in ("/ws/live", "/api/v1/ws/live"):
+            jwt_rejected = False
+            try:
+                with client.websocket_connect(f"{ws_ep}?token={token}") as _ws:
+                    pass
+            except WebSocketDisconnect as exc:
+                jwt_rejected = True
+                assert exc.code == 4401
+            assert jwt_rejected
+
+        # 2. Authenticated WebSocket (via single-use ws_live stream_token) streams PCM chunks -> emits partials -> stops & queues job
         dispatched: list[str] = []
         monkeypatch.setattr("app.api.v1.routes._dispatch_task", lambda jid: dispatched.append(jid))
         monkeypatch.setattr(settings, "LIVE_CHUNK_STEP_S", 0.5)
         monkeypatch.setattr(settings, "LIVE_MAX_DURATION_S", 30)
         monkeypatch.setattr("app.api.v1.routes.transcribe_pcm_window", lambda _pcm, _sr=16000: "hello live capture")
 
-        with client.websocket_connect(f"/api/v1/ws/live?token={token}") as ws:
+        ws_st1 = client.post(
+            "/api/v1/auth/stream-token",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"scope": "ws_live"},
+        ).json()["stream_token"]
+
+        with client.websocket_connect(f"/api/v1/ws/live?stream_token={ws_st1}") as ws:
             ready = ws.receive_json()
             assert ready["type"] == "ready"
             assert ready["sample_rate"] == 16000
@@ -150,7 +167,12 @@ def test_websocket_live_auth_stream_partials_save_and_duration_limit(monkeypatch
         # 3. Duration cap triggers limit_reached and auto-save
         monkeypatch.setattr(settings, "LIVE_MAX_DURATION_S", 1)
         monkeypatch.setattr(settings, "LIVE_CHUNK_STEP_S", 10.0)
-        with client.websocket_connect(f"/ws/live?token={token}") as ws2:
+        ws_st2 = client.post(
+            "/api/v1/auth/stream-token",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"scope": "ws_live"},
+        ).json()["stream_token"]
+        with client.websocket_connect(f"/ws/live?stream_token={ws_st2}") as ws2:
             assert ws2.receive_json()["type"] == "ready"
             ws2.send_bytes(_make_sine_pcm(duration_s=1.2))
             ev_limit = ws2.receive_json()
@@ -169,9 +191,9 @@ def test_pwa_and_worklet_assets_present():
     root = Path(__file__).resolve().parents[2]
     worklet = root / "frontend" / "public" / "pcm-worklet.js"
     vite_cfg = root / "frontend" / "vite.config.js"
-    offline_js = root / "frontend" / "src" / "utils" / "offlineCache.js"
+    offline_cache = root / "frontend" / "src" / "utils" / "offlineCache.ts"
     assert worklet.exists()
     assert "registerProcessor('echotag-pcm-processor'" in worklet.read_text(encoding="utf-8")
     vite_text = vite_cfg.read_text(encoding="utf-8")
     assert "VitePWA" in vite_text and "NetworkOnly" in vite_text
-    assert offline_js.exists()
+    assert offline_cache.exists()

@@ -1,26 +1,28 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, type ReactNode } from 'react'
+import { isAxiosError } from 'axios'
 import { getMe, loginUser, signupUser, demoLogin, updateProfile } from '../api/client'
-import { AuthContext } from './AuthContextInstance'
+import type { AuthResponse, User } from '../types/api'
+import { AuthContext, type AuthContextValue } from './AuthContextInstance'
 import { clearOfflineRecordings } from '../utils/offlineCache'
 
-export function AuthProvider({ children }) {
-  const [token, setToken] = useState(() => localStorage.getItem('echotag_token') || null)
-  const [user, setUser] = useState(() => {
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem('echotag_token') || null)
+  const [user, setUser] = useState<User | null>(() => {
     const cached = localStorage.getItem('echotag_user_obj')
     if (cached) {
       try {
-        return JSON.parse(cached)
+        return JSON.parse(cached) as User
       } catch {
         return null
       }
     }
     return null
   })
-  const [isLoading, setIsLoading] = useState(true)
+  const [isLoading, setIsLoading] = useState<boolean>(true)
 
   // Verify and refresh user info on initial load
   useEffect(() => {
-    async function loadUser() {
+    async function loadUser(): Promise<void> {
       if (!token) {
         setIsLoading(false)
         return
@@ -35,7 +37,7 @@ export function AuthProvider({ children }) {
       } catch (err) {
         console.warn('Session expired or invalid token:', err)
         // If 401, clear session
-        if (err.response?.status === 401) {
+        if (isAxiosError(err) && err.response?.status === 401) {
           setToken(null)
           setUser(null)
           localStorage.removeItem('echotag_token')
@@ -45,10 +47,10 @@ export function AuthProvider({ children }) {
         setIsLoading(false)
       }
     }
-    loadUser()
+    void loadUser()
   }, [token])
 
-  const setAuthSession = useCallback((authData) => {
+  const setAuthSession = useCallback((authData: AuthResponse) => {
     const { access_token, user: userData } = authData
     setToken(access_token)
     setUser(userData)
@@ -60,7 +62,7 @@ export function AuthProvider({ children }) {
   }, [])
 
   const login = useCallback(
-    async (email, password) => {
+    async (email: string, password: string): Promise<AuthResponse> => {
       const data = await loginUser(email, password)
       setAuthSession(data)
       return data
@@ -69,7 +71,7 @@ export function AuthProvider({ children }) {
   )
 
   const signup = useCallback(
-    async (name, email, password) => {
+    async (name: string, email: string, password: string): Promise<AuthResponse> => {
       const data = await signupUser(name, email, password)
       setAuthSession(data)
       return data
@@ -77,7 +79,7 @@ export function AuthProvider({ children }) {
     [setAuthSession]
   )
 
-  const loginDemoAccount = useCallback(async () => {
+  const loginDemoAccount = useCallback(async (): Promise<AuthResponse> => {
     const data = await demoLogin()
     setAuthSession(data)
     return data
@@ -92,9 +94,9 @@ export function AuthProvider({ children }) {
     clearOfflineRecordings()
   }, [])
 
-  const updateUser = useCallback((updatedFields) => {
+  const updateUser = useCallback((updatedFields: Partial<User>) => {
     setUser((prev) => {
-      const next = { ...prev, ...updatedFields }
+      const next = { ...(prev ?? {}), ...updatedFields } as User
       localStorage.setItem('echotag_user_obj', JSON.stringify(next))
       if (next.name) {
         localStorage.setItem('echotag_user', next.name)
@@ -103,7 +105,7 @@ export function AuthProvider({ children }) {
     })
   }, [])
 
-  const updateProfileName = useCallback(async (newName) => {
+  const updateProfileName = useCallback(async (newName: string): Promise<User> => {
     const updated = await updateProfile(newName)
     setUser(updated)
     localStorage.setItem('echotag_user_obj', JSON.stringify(updated))
@@ -113,7 +115,7 @@ export function AuthProvider({ children }) {
     return updated
   }, [])
 
-  const value = {
+  const value: AuthContextValue = {
     user,
     token,
     isAuthenticated: !!token && !!user,

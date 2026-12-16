@@ -35,6 +35,9 @@ jobs:
       - name: Run OxLint
         working-directory: frontend
         run: npm run lint
+      - name: Run TypeScript typecheck
+        working-directory: frontend
+        run: npm run typecheck
 
   test-backend:
     name: Test Backend
