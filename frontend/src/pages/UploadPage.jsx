@@ -4,10 +4,11 @@ import AppLayout from '../components/AppLayout'
 import {
   addVocabularyTerm,
   deleteVocabularyTerm,
-  getJobEventsUrl,
   getStatus,
   getVocabulary,
   importUrlAudio,
+  mintStreamToken,
+  streamJobEvents,
   uploadAudio,
 } from '../api/client'
 import { usePlayer } from '../context/usePlayer'
@@ -154,19 +155,23 @@ export default function UploadPage() {
       return
     }
     if (liveStreaming) return
-    const token = localStorage.getItem('echotag_token')
-    if (!token) {
-      showToast('Authentication token missing. Please sign in again.')
-      return
-    }
 
     setLiveFinals([])
     setLivePartial('')
     setLiveSeconds(0)
     setLiveStatusMsg('Connecting live WebSocket...')
 
+    let wsToken = ''
+    try {
+      const minted = await mintStreamToken('ws_live')
+      wsToken = minted.stream_token
+    } catch {
+      showToast('Authentication session expired. Please sign in again.')
+      return
+    }
+
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const wsUrl = `${proto}//${window.location.host}/api/v1/ws/live?token=${encodeURIComponent(token)}`
+    const wsUrl = `${proto}//${window.location.host}/api/v1/ws/live?stream_token=${encodeURIComponent(wsToken)}`
     const ws = new WebSocket(wsUrl)
     ws.binaryType = 'arraybuffer'
     liveWsRef.current = ws
@@ -298,19 +303,18 @@ export default function UploadPage() {
     )
   }, [])
 
-  // Start tracking job status via SSE with polling fallback
+  // Start tracking job status via Bearer-authenticated fetch SSE with polling fallback
   const trackJobProgress = useCallback(
     (queueId, jobId, fileName) => {
       if (activeTrackersRef.current.has(queueId)) return
 
-      const sseUrl = getJobEventsUrl(jobId)
       let isSubscribed = true
       let pollInterval = null
-      let es = null
+      let abortSse = null
 
       const completeItem = () => {
         isSubscribed = false
-        if (es) es.close()
+        if (abortSse) abortSse()
         if (pollInterval) clearInterval(pollInterval)
         activeTrackersRef.current.delete(queueId)
 
@@ -334,7 +338,7 @@ export default function UploadPage() {
 
       const failItem = (errorMsg) => {
         isSubscribed = false
-        if (es) es.close()
+        if (abortSse) abortSse()
         if (pollInterval) clearInterval(pollInterval)
         activeTrackersRef.current.delete(queueId)
 
@@ -392,55 +396,47 @@ export default function UploadPage() {
         }, 2000)
       }
 
-      if (typeof window !== 'undefined' && window.EventSource) {
-        try {
-          es = new EventSource(sseUrl)
-          es.onmessage = (event) => {
+      if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
+        abortSse = streamJobEvents(jobId, {
+          onEvent: (data) => {
             if (!isSubscribed) return
-            try {
-              const data = JSON.parse(event.data)
-              const st = data.status
-              if (st === 'done') {
-                completeItem()
-              } else if (st === 'failed') {
-                failItem(data.error)
-              } else if (st === 'transcribing') {
-                updateQueueItem(queueId, {
-                  pipelineProgress: 40,
-                  stageName: 'Whisper ASR: transcribing tokens...',
-                })
-              } else if (st === 'speaker_tagging') {
-                updateQueueItem(queueId, {
-                  pipelineProgress: 55,
-                  stageName: 'Speaker Tagging: clustering turns...',
-                })
-              } else if (st === 'segmenting') {
-                updateQueueItem(queueId, {
-                  pipelineProgress: 70,
-                  stageName: 'TextTiling: semantic depth boundaries...',
-                })
-              } else if (st === 'summarizing') {
-                updateQueueItem(queueId, {
-                  pipelineProgress: 85,
-                  stageName: 'DistilBART: generating summary...',
-                })
-              } else if (st === 'audio_analysis') {
-                updateQueueItem(queueId, {
-                  pipelineProgress: 92,
-                  stageName: 'Analytics: fillers & dead air...',
-                })
-              }
-            } catch (err) {
-              console.warn('SSE parse error:', err)
+            const st = data.status
+            if (st === 'done') {
+              completeItem()
+            } else if (st === 'failed') {
+              failItem(data.error)
+            } else if (st === 'transcribing') {
+              updateQueueItem(queueId, {
+                pipelineProgress: 40,
+                stageName: 'Whisper ASR: transcribing tokens...',
+              })
+            } else if (st === 'speaker_tagging') {
+              updateQueueItem(queueId, {
+                pipelineProgress: 55,
+                stageName: 'Speaker Tagging: clustering turns...',
+              })
+            } else if (st === 'segmenting') {
+              updateQueueItem(queueId, {
+                pipelineProgress: 70,
+                stageName: 'TextTiling: semantic depth boundaries...',
+              })
+            } else if (st === 'summarizing') {
+              updateQueueItem(queueId, {
+                pipelineProgress: 85,
+                stageName: 'DistilBART: generating summary...',
+              })
+            } else if (st === 'audio_analysis') {
+              updateQueueItem(queueId, {
+                pipelineProgress: 92,
+                stageName: 'Analytics: fillers & dead air...',
+              })
             }
-          }
-          es.onerror = () => {
-            if (es) es.close()
+          },
+          onError: () => {
+            if (abortSse) abortSse()
             startFallbackPolling()
-          }
-        } catch {
-          startFallbackPolling()
-        }
+          },
+        })
       } else {
         startFallbackPolling()
       }
@@ -448,7 +444,7 @@ export default function UploadPage() {
       activeTrackersRef.current.set(queueId, {
         close: () => {
           isSubscribed = false
-          if (es) es.close()
+          if (abortSse) abortSse()
           if (pollInterval) clearInterval(pollInterval)
         },
       })
@@ -916,11 +912,10 @@ export default function UploadPage() {
             <section className="rounded-2xl p-6 sm:p-10 border border-outline-variant/30 bg-surface-container flex flex-col gap-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
-                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${
-                    liveStreaming
+                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${liveStreaming
                       ? 'bg-red-500/15 border-red-500/40 text-red-400'
                       : 'bg-secondary/15 border-secondary/30 text-secondary'
-                  }`}>
+                    }`}>
                     <span className={`material-symbols-outlined text-2xl ${liveStreaming ? 'animate-pulse' : ''}`}>
                       sensors
                     </span>
@@ -1050,11 +1045,10 @@ export default function UploadPage() {
             <section className="rounded-2xl p-6 sm:p-10 border border-outline-variant/30 bg-surface-container flex flex-col gap-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
-                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${
-                    liveStreaming
+                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${liveStreaming
                       ? 'bg-red-500/15 border-red-500/40 text-red-400'
                       : 'bg-secondary/15 border-secondary/30 text-secondary'
-                  }`}>
+                    }`}>
                     <span className={`material-symbols-outlined text-2xl ${liveStreaming ? 'animate-pulse' : ''}`}>
                       sensors
                     </span>
@@ -1184,11 +1178,10 @@ export default function UploadPage() {
             <section className="rounded-2xl p-6 sm:p-10 border border-outline-variant/30 bg-surface-container flex flex-col gap-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
-                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${
-                    liveStreaming
+                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${liveStreaming
                       ? 'bg-red-500/15 border-red-500/40 text-red-400'
                       : 'bg-secondary/15 border-secondary/30 text-secondary'
-                  }`}>
+                    }`}>
                     <span className={`material-symbols-outlined text-2xl ${liveStreaming ? 'animate-pulse' : ''}`}>
                       sensors
                     </span>
@@ -1422,11 +1415,10 @@ export default function UploadPage() {
             <section className="rounded-2xl p-6 sm:p-10 border border-outline-variant/30 bg-surface-container flex flex-col gap-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
-                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${
-                    liveStreaming
+                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${liveStreaming
                       ? 'bg-red-500/15 border-red-500/40 text-red-400'
                       : 'bg-secondary/15 border-secondary/30 text-secondary'
-                  }`}>
+                    }`}>
                     <span className={`material-symbols-outlined text-2xl ${liveStreaming ? 'animate-pulse' : ''}`}>
                       sensors
                     </span>

@@ -28,7 +28,6 @@ services:
     volumes: !override
       - echotag_verify_uploads:/app/uploads
       - echotag_verify_watch:/app/watch_dir
-      - echotag_verify_hf_cache:/root/.cache/huggingface
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 5s
@@ -46,7 +45,6 @@ services:
     volumes: !override
       - echotag_verify_uploads:/app/uploads
       - echotag_verify_watch:/app/watch_dir
-      - echotag_verify_hf_cache:/root/.cache/huggingface
 
   frontend:
     container_name: !reset null
@@ -58,4 +56,3 @@ volumes:
   echotag_verify_redis_data:
   echotag_verify_uploads:
   echotag_verify_watch:
-  echotag_verify_hf_cache:

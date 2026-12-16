@@ -2,7 +2,8 @@ import React, { useState, useMemo, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import AppLayout from '../components/AppLayout'
 import WaveformThumb from '../components/WaveformThumb'
-import { getChapterThumbnailUrl, getRecentJobs, searchRecordings } from '../api/client'
+import { AuthorizedImage } from '../components/AuthorizedImage'
+import { getRecentJobs, searchRecordings } from '../api/client'
 import { usePlayer } from '../context/usePlayer'
 import { useAuth } from '../context/useAuth'
 import { formatDuration } from '../utils/formatters'
@@ -168,11 +169,10 @@ export default function ExplorePage() {
                   setSelectedSpan(s.id)
                   showToast(`Length filter: ${s.label}`)
                 }}
-                className={`px-3 py-1 rounded-full font-label-sm text-label-sm whitespace-nowrap transition-colors ${
-                  selectedSpan === s.id
+                className={`px-3 py-1 rounded-full font-label-sm text-label-sm whitespace-nowrap transition-colors ${selectedSpan === s.id
                     ? 'bg-secondary text-on-secondary font-bold shadow-sm'
                     : 'bg-surface-container text-on-surface hover:bg-surface-container-high'
-                }`}
+                  }`}
               >
                 {s.label}
               </button>
@@ -207,20 +207,17 @@ export default function ExplorePage() {
                     ? `/player/${match.job_id}?tab=chapters&t=${targetSec}`
                     : `/player/${match.job_id}?t=${targetSec}`
                   const recTitle = match.recording_title || match.title
-                  const thumbSrc = match.chapter_id
-                    ? getChapterThumbnailUrl(match.job_id, match.chapter_id)
-                    : null
                   return (
                     <div
                       key={`${match.job_id}-${match.chapter_id || mIdx}-${mIdx}`}
                       onClick={() => navigate(deepLink)}
                       className="p-3 rounded-lg bg-surface-container-lowest/80 border border-outline-variant/30 hover:border-primary transition-all cursor-pointer flex items-center justify-between gap-3 group"
                     >
-                      {thumbSrc && (
-                        <img
-                          src={thumbSrc}
+                      {match.chapter_id && (
+                        <AuthorizedImage
+                          jobId={match.job_id}
+                          chapterId={match.chapter_id}
                           alt={match.chapter_title || recTitle}
-                          onError={(e) => { e.currentTarget.style.display = 'none' }}
                           className="w-16 h-10 rounded-md object-cover bg-surface-container-highest border border-outline-variant/20 shrink-0"
                         />
                       )}
@@ -275,24 +272,22 @@ export default function ExplorePage() {
                   setSelectedTopic(t)
                   showToast(`Filter: ${t}`)
                 }}
-                className={`px-3.5 py-1.5 rounded-full font-label-md text-label-md shrink-0 transition-all flex items-center gap-1.5 ${
-                  isDisabled
+                className={`px-3.5 py-1.5 rounded-full font-label-md text-label-md shrink-0 transition-all flex items-center gap-1.5 ${isDisabled
                     ? 'bg-surface-container/40 text-on-surface-variant/40 border border-outline-variant/15 cursor-not-allowed opacity-45'
                     : isSelected
-                    ? 'bg-primary text-on-primary font-bold shadow-[0_0_12px_rgba(214,186,255,0.35)] active:scale-95'
-                    : 'bg-surface-container-high text-on-surface hover:bg-surface-container-highest active:scale-95'
-                }`}
+                      ? 'bg-primary text-on-primary font-bold shadow-[0_0_12px_rgba(214,186,255,0.35)] active:scale-95'
+                      : 'bg-surface-container-high text-on-surface hover:bg-surface-container-highest active:scale-95'
+                  }`}
                 title={isDisabled ? `No recordings in ${t}` : `${t} (${count})`}
               >
                 <span>{t}</span>
                 <span
-                  className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${
-                    isSelected
+                  className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${isSelected
                       ? 'bg-surface-container-lowest/30 text-on-primary font-bold'
                       : isDisabled
-                      ? 'bg-transparent text-on-surface-variant/40'
-                      : 'bg-surface-container-highest text-on-surface-variant'
-                  }`}
+                        ? 'bg-transparent text-on-surface-variant/40'
+                        : 'bg-surface-container-highest text-on-surface-variant'
+                    }`}
                 >
                   {count}
                 </span>

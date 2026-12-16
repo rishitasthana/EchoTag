@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import AppLayout from '../components/AppLayout'
 import TranscriptPanel from '../components/TranscriptPanel'
+import { AuthorizedImage } from '../components/AuthorizedImage'
 import {
   ExportTabView,
   MeetingLensView,
@@ -10,16 +11,15 @@ import {
   StudyLensView,
 } from '../components/StudyStudioTabs'
 import { useJobStatus } from '../hooks/useJobStatus'
+import { useStreamMediaSrc } from '../hooks/useStreamMediaSrc'
 import {
   askQuestion,
   downloadJobClip,
+  fetchAuthorizedExportBlob,
   generateJobLens,
-  getAudioUrl,
-  getChapterThumbnailUrl,
-  getExportUrl,
   getRelatedChapters,
   getResults,
-  getSharedAudioUrl,
+  getSharedExportUrl,
   getSharedRecording,
   pushJobToIntegration,
   renameSpeaker,
@@ -172,6 +172,13 @@ export default function PlayerPage({ isSharedView = false }) {
   const [qaSpeakerFilter, setQaSpeakerFilter] = useState('')
 
   const audioRef = useRef(null)
+  const { mediaSrc } = useStreamMediaSrc({
+    jobId: jobId || results?.job_id,
+    isShared,
+    shareToken: token,
+    mediaRef: audioRef,
+    enabled: !isDemo && !isOfflineReadOnly,
+  })
   const exportRef = useRef(null)
   const shareRef = useRef(null)
   const lastSavedProgressRef = useRef(0)
@@ -733,8 +740,8 @@ export default function PlayerPage({ isSharedView = false }) {
     }
   }
 
-  // Download export format
-  const handleExportDownload = (fmt) => {
+  // Download export format (Bearer auth Blob download, or share_token for public shared views)
+  const handleExportDownload = async (fmt) => {
     setExportOpen(false)
     if (isDemo) {
       let content = ''
@@ -764,22 +771,42 @@ export default function PlayerPage({ isSharedView = false }) {
       return
     }
 
-    const downloadUrl = getExportUrl(resolvedJobId, fmt, {
-      shareToken: isShared ? token : null,
-      redact: redactPii,
-    })
-    if (fmt === 'html') {
-      window.open(downloadUrl, '_blank')
-      showToast('Opened printable executive summary')
+    const ext = fmt.includes('/') ? fmt.split('/').pop() : fmt
+    const fileExt = ext === 'chapters' ? 'txt' : ext
+
+    if (isShared && token) {
+      const downloadUrl = getSharedExportUrl(resolvedJobId, fmt, token, { redact: redactPii })
+      if (fmt === 'html') {
+        window.open(downloadUrl, '_blank', 'noopener,noreferrer')
+        showToast('Opened printable executive summary')
+        return
+      }
+      const a = document.createElement('a')
+      a.href = downloadUrl
+      a.download = `${titleText || 'session'}.${fileExt}`
+      a.click()
+      showToast(`Downloaded ${fmt.toUpperCase()} export`)
       return
     }
 
-    const ext = fmt.includes('/') ? fmt.split('/').pop() : fmt
-    const a = document.createElement('a')
-    a.href = downloadUrl
-    a.download = `${titleText || 'session'}.${ext === 'chapters' ? 'txt' : ext}`
-    a.click()
-    showToast(`Downloaded ${fmt.toUpperCase()} export`)
+    try {
+      const { blob } = await fetchAuthorizedExportBlob(resolvedJobId, fmt, { redact: redactPii })
+      const url = URL.createObjectURL(blob)
+      if (fmt === 'html') {
+        window.open(url, '_blank', 'noopener,noreferrer')
+        setTimeout(() => URL.revokeObjectURL(url), 60000)
+        showToast('Opened printable executive summary')
+        return
+      }
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${titleText || 'session'}.${fileExt}`
+      a.click()
+      URL.revokeObjectURL(url)
+      showToast(`Downloaded ${fmt.toUpperCase()} export`)
+    } catch (err) {
+      showToast('Failed to export: ' + (err.response?.data?.detail || err.message))
+    }
   }
 
   // ── Audio Analytics Calculations ─────────────────────────────────
@@ -934,7 +961,7 @@ export default function PlayerPage({ isSharedView = false }) {
       {!isVideo && (
         <audio
           ref={audioRef}
-          src={isShared && token ? getSharedAudioUrl(token) : getAudioUrl(jobId)}
+          src={mediaSrc || undefined}
           onTimeUpdate={handleMediaTimeUpdate}
           onLoadedMetadata={() => {
             if (!audioRef.current) return
@@ -975,7 +1002,7 @@ export default function PlayerPage({ isSharedView = false }) {
               <div className="relative w-full sm:w-80 aspect-video flex-shrink-0 rounded-xl overflow-hidden shadow-2xl bg-black border border-outline-variant/30">
                 <video
                   ref={audioRef}
-                  src={isShared && token ? getSharedAudioUrl(token) : getAudioUrl(jobId)}
+                  src={mediaSrc || undefined}
                   controls
                   playsInline
                   className="w-full h-full object-contain"
@@ -1562,9 +1589,6 @@ export default function PlayerPage({ isSharedView = false }) {
                   const isEditing = editingChapterIdx === idx
                   const isSplitting = splittingChapterIdx === idx
                   const chapterSentences = isSplitting ? getChapterSentences(ch) : []
-                  const thumbUrl = resolvedJobId
-                    ? getChapterThumbnailUrl(resolvedJobId, cid, { shareToken: isShared ? token : null })
-                    : null
 
                   return (
                     <div
@@ -1576,12 +1600,13 @@ export default function PlayerPage({ isSharedView = false }) {
                         }`}
                     >
                       <div className="flex flex-col sm:flex-row gap-3.5 items-start">
-                        {thumbUrl && (
+                        {resolvedJobId && (
                           <div className="w-full sm:w-36 h-24 sm:h-20 rounded-lg overflow-hidden bg-surface-container-highest border border-outline-variant/25 shrink-0">
-                            <img
-                              src={thumbUrl}
+                            <AuthorizedImage
+                              jobId={resolvedJobId}
+                              chapterId={cid}
+                              shareToken={isShared ? token : null}
                               alt={ch.title || `Chapter ${idx + 1}`}
-                              onError={(e) => { e.currentTarget.parentElement.style.display = 'none' }}
                               className="w-full h-full object-cover"
                             />
                           </div>

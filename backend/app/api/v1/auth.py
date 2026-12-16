@@ -11,13 +11,15 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 
 from app.api.v1.schemas import (
     AuthResponse,
     LoginRequest,
     SignUpRequest,
+    StreamTokenRequest,
+    StreamTokenResponse,
     UpdateProfileRequest,
     UserResponse,
 )
@@ -31,6 +33,7 @@ from app.core.security import (
 )
 from app.models.api_key import authenticate_api_key
 from app.models.job import get_job
+from app.models.stream_token import create_stream_token, validate_stream_token
 from app.models.user import (
     create_user,
     get_user_by_email,
@@ -99,13 +102,29 @@ async def resolve_authorized_job(
     job_id: str,
     *,
     allow_share_token: bool = True,
-    require_scope: str = "read",
+    allow_stream_token: bool = False,
     token: str | None = None,
+    stream_token: str | None = None,
+    require_scope: str = "read",
     share_token: str | None = None,
     credentials: HTTPAuthorizationCredentials | None = None,
     api_key: str | None = None,
 ) -> dict:
-    """Resolve and authorize a job via Bearer JWT, `X-API-Key`, `?token=`, or valid `?share_token=`."""
+    """Resolve and authorize a job via Bearer JWT, `X-API-Key`, `?stream_token=st_...`, or `?share_token=`. Main JWTs in URL `?token=` are always rejected."""
+    if token is not None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Main authentication token is not allowed in URL query parameters.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if stream_token is not None and not allow_stream_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Stream tokens are only accepted on media endpoints.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     job = await get_job(job_id)
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
@@ -114,14 +133,20 @@ async def resolve_authorized_job(
         return job
 
     user: dict | None = None
-    if api_key:
+    if allow_stream_token and stream_token:
+        st_doc = await validate_stream_token(
+            stream_token,
+            expected_scope="media",
+            job_id=job_id,
+        )
+        if st_doc:
+            user = await get_user_by_id(st_doc["user_id"])
+    elif api_key:
         user = await authenticate_api_key(api_key)
-    else:
-        raw_token = credentials.credentials if credentials else token
-        if raw_token:
-            payload = decode_access_token(raw_token)
-            if payload and "sub" in payload:
-                user = await get_user_by_id(payload["sub"])
+    elif credentials:
+        payload = decode_access_token(credentials.credentials)
+        if payload and "sub" in payload:
+            user = await get_user_by_id(payload["sub"])
 
     if not user:
         raise HTTPException(
@@ -202,6 +227,63 @@ async def login(payload: LoginRequest, request: Request) -> AuthResponse:
     return AuthResponse(
         access_token=token,
         user=UserResponse(**user_public),
+    )
+
+
+@router.post("/stream-token", response_model=StreamTokenResponse)
+async def mint_stream_token(
+    payload: StreamTokenRequest,
+    response: Response,
+    current_user: dict = Depends(require_current_user),  # noqa: B008
+) -> StreamTokenResponse:
+    """
+    Mint a short-lived, scoped capability token (`st_...`) for HTML5 `<audio>`/`<video>`
+    Range streaming or single-use Live WebSocket connections without exposing the main JWT in URLs.
+    """
+    check_rate_limit(
+        f"stream_token:{current_user['user_id']}",
+        settings.STREAM_TOKEN_RATE_LIMIT_PER_MIN,
+    )
+
+    if payload.scope == "media":
+        if not payload.job_id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="job_id is required when minting a media stream token.",
+            )
+        job = await get_job(payload.job_id)
+        if job is None or job.get("user_id") != current_user.get("user_id"):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
+        ttl = int(settings.STREAM_MEDIA_TOKEN_TTL_SECONDS)
+    else:
+        if payload.job_id is not None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="job_id must not be set for ws_live stream tokens.",
+            )
+        scopes = current_user.get("_api_key_scopes")
+        if isinstance(scopes, list) and "write" not in scopes:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="API key lacks required 'write' scope.",
+            )
+        ttl = int(settings.STREAM_WS_TOKEN_TTL_SECONDS)
+
+    raw_token, doc = await create_stream_token(
+        user_id=current_user["user_id"],
+        scope=payload.scope,
+        job_id=payload.job_id,
+        ttl_seconds=ttl,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return StreamTokenResponse(
+        stream_token=raw_token,
+        scope=payload.scope,
+        job_id=payload.job_id,
+        expires_in_s=ttl,
+        single_use=bool(doc["single_use"]),
     )
 
 

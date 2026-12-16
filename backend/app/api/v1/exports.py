@@ -48,16 +48,19 @@ def _redaction_headers(base_headers: dict[str, str], count: int, redact: bool) -
 async def _get_authorized_export_job(
     job_id: str,
     token: str | None = None,
+    stream_token: str | None = None,
     share_token: str | None = None,
     credentials: HTTPAuthorizationCredentials | None = None,
     x_api_key: str | None = None,
 ) -> dict:
-    """Enforce owner (JWT or `X-API-Key`) or `share_token` authorization and completion for exports."""
+    """Enforce owner (Bearer JWT or `X-API-Key`) or `share_token` authorization and completion for exports."""
     job = await resolve_authorized_job(
         job_id,
         allow_share_token=True,
+        allow_stream_token=False,
         require_scope="read",
         token=token,
+        stream_token=stream_token,
         share_token=share_token,
         credentials=credentials,
         api_key=x_api_key,
@@ -70,6 +73,7 @@ async def _get_authorized_export_job(
 async def _authorized_export_job_dep(
     job_id: str,
     token: str | None = Query(None),
+    stream_token: str | None = Query(None),
     share_token: str | None = Query(None),
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),  # noqa: B008
     x_api_key: str | None = Header(None, alias="X-API-Key"),
@@ -78,6 +82,7 @@ async def _authorized_export_job_dep(
     return await _get_authorized_export_job(
         job_id,
         token=token,
+        stream_token=stream_token,
         share_token=share_token,
         credentials=credentials,
         x_api_key=x_api_key,

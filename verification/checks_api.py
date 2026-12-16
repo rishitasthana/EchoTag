@@ -1197,9 +1197,24 @@ def run_api_and_quality_checks(
     ws_results = {}
     eng_pcm = (FIXTURES_DIR / manifest["english_4topics"]["audio"]).read_bytes()[44:44 + 16000 * 2 * 6]  # 6 seconds real TTS PCM
 
+    def _mint_ws_st() -> str:
+        with httpx.Client(timeout=10.0) as hc:
+            r = hc.post(
+                f"{base_api}/auth/stream-token",
+                headers={"Authorization": f"Bearer {tok1}"},
+                json={"scope": "ws_live"},
+            )
+            r.raise_for_status()
+            return r.json()["stream_token"]
+
     async def _test_ws():
-        # Unauth / bad / expired rejected
-        for label, qs in [("no_tok", ""), ("bad_tok", "?token=invalid"), ("exp_tok", f"?token={expired_tok}")]:
+        # Unauth / bad / expired / raw-main-JWT rejected
+        for label, qs in [
+            ("no_tok", ""),
+            ("bad_tok", "?stream_token=st_invalid"),
+            ("exp_tok", f"?token={expired_tok}"),
+            ("main_jwt_in_url", f"?token={tok1}"),
+        ]:
             try:
                 async with websockets.connect(f"ws://127.0.0.1:18000/api/v1/ws/live{qs}", close_timeout=3) as _ws:
                     await _ws.recv()
@@ -1207,14 +1222,16 @@ def run_api_and_quality_checks(
             except Exception as exc:  # noqa: BLE001
                 ws_results[label] = f"rejected:{getattr(exc, 'code', type(exc).__name__)}"
 
-        # Real stream + concurrency cap + stop-saves-job on /api/v1/ws/live
+        # Real stream + concurrency cap + stop-saves-job on /api/v1/ws/live using single-use stream_token
+        ws_tok1 = _mint_ws_st()
         latencies: list[float] = []
-        async with websockets.connect(f"ws://127.0.0.1:18000/api/v1/ws/live?token={tok1}", open_timeout=10) as ws1:
+        async with websockets.connect(f"ws://127.0.0.1:18000/api/v1/ws/live?stream_token={ws_tok1}", open_timeout=10) as ws1:
             ready = json.loads(await ws1.recv())
             ws_results["ready"] = ready.get("type") == "ready"
             # Concurrent session 2 must be rejected (LIVE_MAX_CONCURRENT_SESSIONS=1 in .env.verify)
             try:
-                async with websockets.connect(f"ws://127.0.0.1:18000/ws/live?token={tok1}", close_timeout=3) as ws2:
+                ws_tok2 = _mint_ws_st()
+                async with websockets.connect(f"ws://127.0.0.1:18000/ws/live?stream_token={ws_tok2}", close_timeout=3) as ws2:
                     await ws2.recv()
                     ws_results["concurrent_cap"] = "unexpected_accept"
             except Exception as exc:  # noqa: BLE001
@@ -1250,9 +1267,10 @@ def run_api_and_quality_checks(
             ws_results["saved_job_id"] = saved_id
             ws_results["median_latency_ms"] = sorted(latencies)[len(latencies) // 2] if latencies else None
 
-        # Also verify Nginx proxy ws://127.0.0.1:13000/api/v1/ws/live vs ws://127.0.0.1:13000/ws/live
+        # Also verify Nginx proxy ws://127.0.0.1:13000/api/v1/ws/live using single-use stream_token
         try:
-            async with websockets.connect(f"ws://127.0.0.1:13000/api/v1/ws/live?token={tok1}", open_timeout=8) as wsn:
+            ws_tok3 = _mint_ws_st()
+            async with websockets.connect(f"ws://127.0.0.1:13000/api/v1/ws/live?stream_token={ws_tok3}", open_timeout=8) as wsn:
                 rm = json.loads(await wsn.recv())
                 ws_results["nginx_api_ws"] = rm.get("type") == "ready"
                 await wsn.send(json.dumps({"type": "stop", "save": False}))
@@ -1275,6 +1293,7 @@ def run_api_and_quality_checks(
         str(ws_results.get("no_tok", "")).startswith("rejected:")
         and str(ws_results.get("bad_tok", "")).startswith("rejected:")
         and str(ws_results.get("exp_tok", "")).startswith("rejected:")
+        and str(ws_results.get("main_jwt_in_url", "")).startswith("rejected:")
         and str(ws_results.get("concurrent_cap", "")).startswith("rejected:")
         and bool(ws_job_id)
         and ws_results.get("ws_job_final") == "done"
@@ -1286,7 +1305,7 @@ def run_api_and_quality_checks(
         "WebSocket /ws/live auth, concurrency cap, real PCM captions, Nginx proxy & job completion",
         "PASS" if ws_ok else "FAIL",
         "P1",
-        f"{ws_results} (Note: JWT token is transmitted in URL query `?token=`; expires via JWT exp claim).",
+        f"{ws_results} (Uses single-use `st_` stream_token via POST /auth/stream-token; main JWT in URL rejected).",
     )
 
     # ── 11. Section G: Real Quality Measurements ──────────────────────────────

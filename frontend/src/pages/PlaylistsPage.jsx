@@ -4,9 +4,9 @@ import AppLayout from '../components/AppLayout'
 import {
   createPlaylist,
   deletePlaylist,
-  getAudioUrl,
   listPlaylists,
 } from '../api/client'
+import { useStreamMediaSrc } from '../hooks/useStreamMediaSrc'
 import { useAuth } from '../context/useAuth'
 import { usePlayer } from '../context/usePlayer'
 
@@ -36,6 +36,13 @@ export default function PlaylistsPage() {
 
   const queueAudioRef = useRef(null)
   const pendingSeekRef = useRef(null)
+  const activeClips = useMemo(() => activePlaylist?.clips || [], [activePlaylist?.clips])
+  const currentClip = activeClips[currentIdx] || null
+  const { mediaSrc: clipMediaSrc } = useStreamMediaSrc({
+    jobId: currentClip?.job_id,
+    mediaRef: queueAudioRef,
+    enabled: Boolean(currentClip?.job_id),
+  })
 
   const fetchPlaylists = useCallback(async () => {
     if (!isAuthenticated) {
@@ -61,9 +68,6 @@ export default function PlaylistsPage() {
   useEffect(() => {
     fetchPlaylists()
   }, [fetchPlaylists])
-
-  const activeClips = useMemo(() => activePlaylist?.clips || [], [activePlaylist?.clips])
-  const currentClip = activeClips[currentIdx] || null
 
   const playClipAt = useCallback((idx) => {
     if (!activeClips[idx]) return
@@ -297,7 +301,7 @@ export default function PlaylistsPage() {
                         <>
                           <audio
                             ref={queueAudioRef}
-                            src={getAudioUrl(currentClip.job_id)}
+                            src={clipMediaSrc || undefined}
                             onLoadedMetadata={() => {
                               if (!queueAudioRef.current) return
                               const startPos = pendingSeekRef.current ?? Number(currentClip.start || 0)

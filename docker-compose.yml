@@ -55,6 +55,8 @@ services:
       - WHISPER_MODEL_SIZE=small
       - WHISPER_DEVICE=cpu
       - WHISPER_COMPUTE_TYPE=int8
+      - HF_HUB_OFFLINE=1
+      - TRANSFORMERS_OFFLINE=1
     volumes:
       - echotag_uploads:/app/uploads
     depends_on:
@@ -78,6 +80,8 @@ services:
       - WHISPER_MODEL_SIZE=small
       - WHISPER_DEVICE=cpu
       - WHISPER_COMPUTE_TYPE=int8
+      - HF_HUB_OFFLINE=1
+      - TRANSFORMERS_OFFLINE=1
     volumes:
       - echotag_uploads:/app/uploads
     depends_on:

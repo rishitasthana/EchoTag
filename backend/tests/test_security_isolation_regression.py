@@ -132,12 +132,18 @@ def test_strict_auth_and_ownership_isolation_across_all_job_and_export_routes():
                 resp = client.request(method, path, **kwargs)
                 assert resp.status_code == expected, f"{method} {path} returned {resp.status_code} instead of {expected}"
 
-        # 3. Owner A (header OR ?token=) succeeds cleanly, and valid ?share_token= works for read-only media/exports
+        # 3. Owner A succeeds cleanly via Bearer header / scoped media stream_token,
+        # valid ?share_token= works for read-only media/exports, and raw ?token=<jwt> is rejected.
         assert client.get(f"/api/v1/results/{jid}", headers=hdr_a).status_code == 200
         assert client.get(f"/api/v1/media/{jid}", headers=hdr_a).status_code == 200
-        assert client.get(f"/api/v1/media/{jid}", params={"token": tok_a}).status_code == 200
+        st_resp = client.post("/api/v1/auth/stream-token", headers=hdr_a, json={"scope": "media", "job_id": jid})
+        assert st_resp.status_code == 200
+        media_st = st_resp.json()["stream_token"]
+        assert client.get(f"/api/v1/media/{jid}", params={"stream_token": media_st}).status_code == 200
         assert client.get(f"/api/v1/media/{jid}", params={"share_token": share_tok}).status_code == 200
-        assert client.get(f"/api/v1/jobs/{jid}/events", params={"token": tok_a}).status_code == 200
+        assert client.get(f"/api/v1/jobs/{jid}/events", headers=hdr_a).status_code == 200
+        assert client.get(f"/api/v1/media/{jid}", params={"token": tok_a}).status_code == 401
+        assert client.get(f"/api/v1/jobs/{jid}/events", params={"token": tok_a}).status_code == 401
         for fmt in ("srt", "vtt", "txt", "md", "html", "json", "docx", "pptx"):
             assert client.get(f"/api/v1/export/{jid}/{fmt}", headers=hdr_a).status_code == 200
             assert client.get(f"/api/v1/export/{jid}/{fmt}", params={"share_token": share_tok}).status_code == 200

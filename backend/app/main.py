@@ -12,6 +12,10 @@ from app.api.v1.routes import live_capture_websocket
 from app.api.v1.routes import router as v1_router
 from app.core.config import settings
 from app.core.database import close_database, get_database
+from app.core.logging_config import install_log_redaction
+from app.models.stream_token import ensure_stream_token_indexes
+
+install_log_redaction()
 
 
 async def recover_stuck_jobs() -> int:
@@ -36,6 +40,7 @@ async def lifespan(app: FastAPI):
     # Trigger a lightweight ping to confirm MongoDB is reachable.
     db = get_database()
     await db.command("ping")
+    await ensure_stream_token_indexes()
     recovered = await recover_stuck_jobs()
     if recovered:
         print(f"[main] Marked {recovered} interrupted processing job(s) as failed for Retry.")
@@ -68,7 +73,14 @@ async def add_security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
-    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    req_path = request.url.path
+    if any(
+        seg in req_path
+        for seg in ("/media/", "/audio/", "/export/", "/shared/", "/events", "/thumbnail", "/auth/stream-token")
+    ):
+        response.headers["Referrer-Policy"] = "no-referrer"
+    else:
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault(
         "Content-Security-Policy",
         "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: data:; "

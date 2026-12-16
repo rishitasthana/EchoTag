@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react'
-import { getAudioUrl } from '../api/client'
+import { useStreamMediaSrc } from '../hooks/useStreamMediaSrc'
 
 function formatTime(s) {
   if (!isFinite(s)) return '0:00'
@@ -30,6 +30,7 @@ export default function AudioPlayer({
   const [audioDuration, setAudioDuration] = useState(duration || 0)
   const [playbackRate, setPlaybackRate] = useState(1.0)
   const scrubberRef = useRef(null)
+  const { mediaSrc } = useStreamMediaSrc({ jobId, mediaRef: audioRef })
 
   // Sync playback speed
   useEffect(() => {
@@ -84,7 +85,7 @@ export default function AudioPlayer({
     }}>
       <audio
         ref={audioRef}
-        src={getAudioUrl(jobId)}
+        src={mediaSrc || undefined}
         onTimeUpdate={handleTimeUpdate}
         onLoadedMetadata={handleLoadedMetadata}
         onEnded={() => setPlaying(false)}
@@ -227,11 +228,11 @@ export default function AudioPlayer({
         {/* Legend */}
         <div style={{ display: 'flex', gap: '12px', fontSize: '11px', color: 'var(--text-muted)' }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span style={{ width:6,height:6,borderRadius:'50%',background:'var(--filler-color)',display:'inline-block'}} />
+            <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--filler-color)', display: 'inline-block' }} />
             Fillers
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span style={{ width:12,height:6,borderRadius:2,background:'rgba(245,158,11,0.5)',display:'inline-block'}} />
+            <span style={{ width: 12, height: 6, borderRadius: 2, background: 'rgba(245,158,11,0.5)', display: 'inline-block' }} />
             Dead air
           </span>
         </div>

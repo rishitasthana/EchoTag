@@ -347,15 +347,26 @@ def run_security_checks(
 
     pip_note = "ok"
     pip_raw = ""
+    site_pkgs = ROOT_DIR / "backend" / ".venv" / "Lib" / "site-packages"
+    pip_cmd = [
+        str(ROOT_DIR / "verification" / ".venv" / "Scripts" / "pip-audit.exe"),
+        *(["--path", str(site_pkgs)] if site_pkgs.exists() else ["-r", str(ROOT_DIR / "backend" / "requirements.txt")]),
+        "-f",
+        "json",
+    ]
     try:
         pip_aud = subprocess.run(
-            [str(ROOT_DIR / "verification" / ".venv" / "Scripts" / "pip-audit.exe"), "-r", str(ROOT_DIR / "backend" / "requirements.txt"), "-f", "json"],
-            capture_output=True, text=True, timeout=180, check=False,
+            pip_cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
         )
         pip_raw = pip_aud.stdout or pip_aud.stderr
     except subprocess.TimeoutExpired:
-        pip_note = "timeout>180s"
-        pip_raw = '{"timeout": "pip-audit exceeded 180s querying PyPI"}'
+        pip_note = "timeout>120s"
+        pip_raw = '{"timeout": "pip-audit exceeded 120s querying PyPI"}'
     pip_ev = rec.save_artifact("pip_audit.json", pip_raw)
 
     npm_hi = 0

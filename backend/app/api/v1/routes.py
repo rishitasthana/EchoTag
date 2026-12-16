@@ -181,6 +181,7 @@ from app.models.playlist import (
     get_playlist,
     list_playlists,
 )
+from app.models.stream_token import validate_stream_token
 from app.models.subscription import (
     count_user_subscriptions,
     create_subscription,
@@ -237,7 +238,10 @@ def _serve_media_with_range(
             path=str(file_path),
             media_type=media_type,
             filename=filename,
-            headers={"Accept-Ranges": "bytes"},
+            headers={
+                "Accept-Ranges": "bytes",
+                "Referrer-Policy": "no-referrer",
+            },
         )
 
     range_val = range_header.strip().lower()
@@ -304,6 +308,7 @@ def _serve_media_with_range(
             "Accept-Ranges": "bytes",
             "Content-Length": str(content_length),
             "Content-Disposition": f'inline; filename="{filename}"',
+            "Referrer-Policy": "no-referrer",
         },
     )
 
@@ -469,18 +474,21 @@ async def import_url_audio(
 async def job_events(
     job_id: str,
     token: str | None = Query(None),
+    stream_token: str | None = Query(None),
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),  # noqa: B008
     x_api_key: str | None = Header(None, alias="X-API-Key"),
 ):
     """
     Stream real-time status and stage updates using Server-Sent Events (SSE).
-    Replaces client polling with instant push notifications.
+    Requires `Authorization: Bearer` or `X-API-Key` header (URL tokens rejected).
     """
     await resolve_authorized_job(
         job_id,
         allow_share_token=False,
+        allow_stream_token=False,
         require_scope="read",
         token=token,
+        stream_token=stream_token,
         credentials=credentials,
         api_key=x_api_key,
     )
@@ -520,6 +528,7 @@ async def job_events(
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
+            "Referrer-Policy": "no-referrer",
         },
     )
 
@@ -624,6 +633,7 @@ async def stream_media(
     job_id: str,
     request: Request,
     token: str | None = Query(None),
+    stream_token: str | None = Query(None),
     share_token: str | None = Query(None),
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),  # noqa: B008
     x_api_key: str | None = Header(None, alias="X-API-Key"),
@@ -632,8 +642,10 @@ async def stream_media(
     job = await resolve_authorized_job(
         job_id,
         allow_share_token=True,
+        allow_stream_token=True,
         require_scope="read",
         token=token,
+        stream_token=stream_token,
         share_token=share_token,
         credentials=credentials,
         api_key=x_api_key,
@@ -652,6 +664,7 @@ async def stream_audio(
     job_id: str,
     request: Request,
     token: str | None = Query(None),
+    stream_token: str | None = Query(None),
     share_token: str | None = Query(None),
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),  # noqa: B008
     x_api_key: str | None = Header(None, alias="X-API-Key"),
@@ -661,6 +674,7 @@ async def stream_audio(
         job_id,
         request,
         token=token,
+        stream_token=stream_token,
         share_token=share_token,
         credentials=credentials,
         x_api_key=x_api_key,
@@ -878,34 +892,26 @@ async def get_chapter_thumbnail(
     job_id: str,
     chapter_id: str,
     token: str | None = Query(None),
+    stream_token: str | None = Query(None),
     share_token: str | None = Query(None),
-    current_user: dict | None = Depends(get_current_user),  # noqa: B008
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),  # noqa: B008
+    x_api_key: str | None = Header(None, alias="X-API-Key"),
 ):
-    """Serve the stored video keyframe or audio waveform thumbnail for an authorized recording chapter."""
+    """Serve the stored video keyframe or audio waveform thumbnail via Bearer JWT, `X-API-Key`, or `share_token`."""
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", chapter_id):
         raise HTTPException(status_code=422, detail="Invalid chapter identifier.")
 
-    job = await get_job(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Job not found.")
-
-    authorized = False
-    if share_token and job.get("share_token") and share_token == job.get("share_token"):
-        authorized = True
-    else:
-        auth_user = current_user
-        if not auth_user and token:
-            payload = decode_access_token(token)
-            if payload and "sub" in payload:
-                auth_user = await get_user_by_id(payload["sub"])
-        if not auth_user:
-            raise HTTPException(status_code=401, detail="Authentication required to view chapter thumbnail.")
-        if job.get("user_id") != auth_user.get("user_id"):
-            raise HTTPException(status_code=403, detail="Forbidden: You do not own this recording.")
-        authorized = True
-
-    if not authorized:
-        raise HTTPException(status_code=403, detail="Forbidden.")
+    job = await resolve_authorized_job(
+        job_id,
+        allow_share_token=True,
+        allow_stream_token=False,
+        require_scope="read",
+        token=token,
+        stream_token=stream_token,
+        share_token=share_token,
+        credentials=credentials,
+        api_key=x_api_key,
+    )
 
     chapters = ensure_chapter_ids(job.get("chapters") or [])
     target_idx = next((i for i, c in enumerate(chapters) if c["chapter_id"] == chapter_id), -1)
@@ -930,7 +936,11 @@ async def get_chapter_thumbnail(
         raise HTTPException(status_code=404, detail="Chapter thumbnail not available.")
 
     media_type = "image/jpeg" if thumb_file.suffix.lower() in (".jpg", ".jpeg") else "image/png"
-    return FileResponse(path=str(thumb_file), media_type=media_type)
+    return FileResponse(
+        path=str(thumb_file),
+        media_type=media_type,
+        headers={"Referrer-Policy": "no-referrer"},
+    )
 
 
 @router.get("/evaluation")
@@ -1169,6 +1179,11 @@ async def get_shared_recording(token: str, redact: bool = Query(False)) -> JobRe
 @router.get("/shared/{token}/audio")
 async def stream_shared_audio(token: str, request: Request):
     """Public read-only media stream for shared links with HTTP Range support."""
+    if request.query_params.get("token") is not None or request.query_params.get("stream_token") is not None:
+        raise HTTPException(
+            status_code=401,
+            detail="Main authentication or stream token is not allowed in shared media query parameters.",
+        )
     job = await get_job_by_share_token(token)
     if not job:
         raise HTTPException(status_code=404, detail="Shared recording link not found.")
@@ -1818,20 +1833,30 @@ async def push_job_to_integration(
 # ── Phase 10: Live WebSocket Streaming Capture (/ws/live) ─────────────────────
 
 async def _authenticate_ws_user(websocket: WebSocket) -> dict | None:
-    """Authenticate a WebSocket connection using JWT token or `X-API-Key` (`write` scope)."""
-    token = websocket.query_params.get("token")
-    if not token:
-        auth_hdr = websocket.headers.get("authorization") or ""
-        if auth_hdr.lower().startswith("bearer "):
-            token = auth_hdr[7:].strip()
-    if token:
-        payload = decode_access_token(token)
+    """
+    Authenticate a Live WebSocket via single-use `st_` `stream_token` query param,
+    `Authorization: Bearer` header, or `X-API-Key` header (`write` scope).
+    Long-lived JWTs in `?token=` URL parameters are strictly rejected.
+    """
+    if websocket.query_params.get("token") is not None or websocket.query_params.get("api_key") is not None:
+        return None
+
+    stream_token = websocket.query_params.get("stream_token")
+    if stream_token:
+        st_doc = await validate_stream_token(stream_token, expected_scope="ws_live")
+        if not st_doc:
+            return None
+        return await get_user_by_id(st_doc["user_id"])
+
+    auth_hdr = websocket.headers.get("authorization") or ""
+    if auth_hdr.lower().startswith("bearer "):
+        payload = decode_access_token(auth_hdr[7:].strip())
         if payload and "sub" in payload:
             user = await get_user_by_id(payload["sub"])
             if user:
                 return user
 
-    raw_key = websocket.query_params.get("api_key") or websocket.headers.get("x-api-key")
+    raw_key = websocket.headers.get("x-api-key")
     if raw_key:
         try:
             key_user = await authenticate_api_key(raw_key)

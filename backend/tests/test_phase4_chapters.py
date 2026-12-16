@@ -256,8 +256,8 @@ def test_chapter_thumbnails_serving_exports_and_video_fallback(tmp_path, monkeyp
         assert ok_header.status_code == 200
         assert ok_header.headers["content-type"].startswith("image/png")
 
-        ok_token_query = client.get(url, params={"token": owner_tok})
-        assert ok_token_query.status_code == 200
+        # Main JWT in URL ?token= must be rejected on thumbnails (use Bearer header or share_token)
+        assert client.get(url, params={"token": owner_tok}).status_code == 401
 
         ok_share = client.get(url, params={"share_token": share_tok})
         assert ok_share.status_code == 200

@@ -4,7 +4,7 @@ EchoTag — Pydantic schemas for API request/response.
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.config import settings
 
@@ -233,6 +233,22 @@ class AuthResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserResponse
+
+
+class StreamTokenRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scope: Literal["media", "ws_live"]
+    job_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class StreamTokenResponse(BaseModel):
+    stream_token: str
+    token_type: str = "stream"
+    scope: Literal["media", "ws_live"]
+    job_id: str | None = None
+    expires_in_s: int
+    single_use: bool
 
 
 class UpdateProgressRequest(BaseModel):

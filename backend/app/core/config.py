@@ -69,11 +69,14 @@ class Settings(BaseSettings):
     LENS_RATE_LIMIT_PER_MIN: int = 15
     AUTH_RATE_LIMIT_PER_MIN: int = 20
     ASK_RATE_LIMIT_PER_MIN: int = 30
+    STREAM_TOKEN_RATE_LIMIT_PER_MIN: int = 60
 
     # ── Authentication ────────────────────────────────────────────────────────
     JWT_SECRET: str = "echotag-super-secret-jwt-key-2026-acoustic-intelligence"
     JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days (replaced in Phase 1)
+    STREAM_MEDIA_TOKEN_TTL_SECONDS: int = 300       # 5 min capability token for media Range streaming
+    STREAM_WS_TOKEN_TTL_SECONDS: int = 60           # 60s single-use token for Live WebSocket
 
     # ── Optional Cloud AI Keys (Hybrid Mode) ─────────────────────────────────
     # If set in .env, enables LLM-enhanced explanations, notes, cue cards & MCQs.
