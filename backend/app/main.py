@@ -66,17 +66,29 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-API-Key", "Range"],
+    expose_headers=["Retry-After", "Content-Disposition", "X-PII-Redacted-Count", "Content-Range"],
 )
 
 
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
-    """Attach defensive security headers to every HTTP response."""
+    """Attach strict defensive security headers to every HTTP response."""
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
-    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    response.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+    response.headers.setdefault(
+        "Permissions-Policy",
+        "microphone=(self), camera=(), geolocation=(), payment=(), usb=()",
+    )
+    if (settings.ENVIRONMENT or "").strip().lower() == "production":
+        response.headers.setdefault(
+            "Strict-Transport-Security",
+            "max-age=31536000; includeSubDomains",
+        )
     req_path = request.url.path
     if any(
         seg in req_path
@@ -87,10 +99,10 @@ async def add_security_headers(request: Request, call_next):
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault(
         "Content-Security-Policy",
-        "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: data:; "
-        "connect-src 'self' ws: wss:; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; "
-        "font-src 'self' data: https://fonts.gstatic.com; frame-ancestors 'self'",
+        "default-src 'self'; base-uri 'self'; object-src 'none'; "
+        "img-src 'self' data: blob:; media-src 'self' blob: data:; "
+        "connect-src 'self' ws: wss:; script-src 'self'; "
+        "style-src 'self'; font-src 'self'; frame-ancestors 'none'",
     )
     return response
 

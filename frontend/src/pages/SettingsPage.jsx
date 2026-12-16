@@ -13,9 +13,11 @@ import {
   getIntegrationsSettings,
   getWebhookDeliveries,
   listApiKeys,
+  listSessions,
   listSubscriptions,
   listWebhooks,
   revokeApiKey,
+  revokeSession,
   testIntegration,
   testWebhook,
   updateIntegrationsSettings,
@@ -26,11 +28,12 @@ const SETTINGS_TABS = [
   { id: 'webhooks', label: 'Webhooks', icon: 'webhook' },
   { id: 'rss', label: 'Podcast RSS', icon: 'rss_feed' },
   { id: 'integrations', label: 'Integrations', icon: 'hub' },
+  { id: 'sessions', label: 'Sessions & Security', icon: 'security' },
 ]
 
 export default function SettingsPage({ initialTab = 'api' }) {
   const [searchParams, setSearchParams] = useSearchParams()
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, logoutEverywhere } = useAuth()
   const { showToast } = usePlayer()
 
   const urlTab = searchParams.get('tab')
@@ -73,14 +76,19 @@ export default function SettingsPage({ initialTab = 'api' }) {
   const [savingInteg, setSavingInteg] = useState(false)
   const [testingProvider, setTestingProvider] = useState(null)
 
+  // Sessions state
+  const [sessions, setSessions] = useState([])
+  const [revokingAll, setRevokingAll] = useState(false)
+
   const loadAll = useCallback(async () => {
     if (!isAuthenticated) return
     try {
-      const [kRes, wRes, sRes, iRes] = await Promise.all([
+      const [kRes, wRes, sRes, iRes, sessRes] = await Promise.all([
         listApiKeys(),
         listWebhooks(),
         listSubscriptions(),
         getIntegrationsSettings(),
+        listSessions().catch(() => ({ sessions: [] })),
       ])
       setApiKeys(kRes.api_keys || [])
       setWebhooks(wRes.webhooks || [])
@@ -92,6 +100,7 @@ export default function SettingsPage({ initialTab = 'api' }) {
       setSlackEnabled(Boolean(iRes.slack_enabled))
       setNotionEnabled(Boolean(iRes.notion_enabled))
       setNotionParentId(iRes.notion_parent_page_id || '')
+      setSessions(sessRes.sessions || [])
     } catch (err) {
       showToast('Failed to load settings: ' + (err.response?.data?.detail || err.message))
     }
@@ -838,6 +847,75 @@ export default function SettingsPage({ initialTab = 'api' }) {
                   </button>
                 </div>
               </form>
+            )}
+
+            {/* 5. ACTIVE SESSIONS & SECURITY */}
+            {activeTab === 'sessions' && (
+              <div className="p-5 rounded-2xl bg-surface-container border border-outline-variant/25 flex flex-col gap-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-headline-sm font-bold text-on-surface">Active Sessions</h2>
+                    <p className="text-xs text-on-surface-variant">
+                      Rotating refresh sessions stored hashed in MongoDB. Access tokens stay in memory only.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={revokingAll}
+                    onClick={async () => {
+                      setRevokingAll(true)
+                      try {
+                        await logoutEverywhere()
+                        showToast('Signed out from all active sessions')
+                      } catch (err) {
+                        showToast(err.response?.data?.detail || 'Failed to revoke sessions')
+                      } finally {
+                        setRevokingAll(false)
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-error/15 border border-error/40 text-xs font-bold text-error hover:bg-error/25 disabled:opacity-50 shrink-0"
+                  >
+                    {revokingAll ? 'Signing out...' : 'Sign out everywhere'}
+                  </button>
+                </div>
+
+                {sessions.length === 0 ? (
+                  <p className="text-xs text-on-surface-variant py-4 text-center">No active refresh sessions reported.</p>
+                ) : (
+                  <div className="flex flex-col gap-2.5">
+                    {sessions.map((s) => (
+                      <div
+                        key={s.session_id}
+                        className="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div className="flex flex-col gap-0.5 min-w-0">
+                          <span className="text-xs font-bold text-on-surface truncate">
+                            {s.user_agent || 'Browser session'}
+                          </span>
+                          <span className="text-[11px] font-mono text-on-surface-variant">
+                            IP: {s.ip_address || 'unknown'} · Last active: {s.last_used_at ? new Date(s.last_used_at).toLocaleString() : 'now'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await revokeSession(s.session_id)
+                              setSessions((prev) => prev.filter((item) => item.session_id !== s.session_id))
+                              showToast('Session revoked')
+                            } catch (err) {
+                              showToast(err.response?.data?.detail || 'Could not revoke session')
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-surface-container-high text-xs font-bold text-error hover:bg-error/15 self-start sm:self-auto"
+                        >
+                          Revoke
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
           </>
         )}

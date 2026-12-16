@@ -1,69 +1,72 @@
 import { useState, useEffect, useCallback, type ReactNode } from 'react'
-import { isAxiosError } from 'axios'
-import { getMe, loginUser, signupUser, demoLogin, updateProfile } from '../api/client'
+import {
+  clearAccessToken,
+  demoLogin,
+  loginUser,
+  logoutAllSessions,
+  logoutUser,
+  refreshSession,
+  setAccessToken,
+  signupUser,
+  updateProfile,
+} from '../api/client'
 import type { AuthResponse, User } from '../types/api'
 import { AuthContext, type AuthContextValue } from './AuthContextInstance'
 import { clearOfflineRecordings } from '../utils/offlineCache'
 
+function scrubLegacyAuthStorage(): void {
+  try {
+    localStorage.removeItem('echotag_token')
+    localStorage.removeItem('echotag_user_obj')
+    localStorage.removeItem('echotag_user')
+  } catch {
+    // Ignore storage errors in restricted browsing contexts
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('echotag_token') || null)
-  const [user, setUser] = useState<User | null>(() => {
-    const cached = localStorage.getItem('echotag_user_obj')
-    if (cached) {
-      try {
-        return JSON.parse(cached) as User
-      } catch {
-        return null
-      }
-    }
-    return null
-  })
+  const [token, setToken] = useState<string | null>(null)
+  const [user, setUser] = useState<User | null>(null)
   const [isLoading, setIsLoading] = useState<boolean>(true)
 
-  // Verify and refresh user info on initial load
+  // Silently exchange the HttpOnly refresh cookie for an in-memory access token on boot
   useEffect(() => {
-    async function loadUser(): Promise<void> {
-      if (!token) {
-        setIsLoading(false)
-        return
-      }
+    scrubLegacyAuthStorage()
+    let active = true
+    async function restoreSession(): Promise<void> {
       try {
-        const userData = await getMe()
-        setUser(userData)
-        localStorage.setItem('echotag_user_obj', JSON.stringify(userData))
-        if (userData.name) {
-          localStorage.setItem('echotag_user', userData.name)
-        }
-      } catch (err) {
-        console.warn('Session expired or invalid token:', err)
-        // If 401, clear session
-        if (isAxiosError(err) && err.response?.status === 401) {
+        const refreshed = await refreshSession()
+        if (!active) return
+        if (refreshed?.access_token && refreshed.user) {
+          setAccessToken(refreshed.access_token)
+          setToken(refreshed.access_token)
+          setUser(refreshed.user)
+        } else {
+          clearAccessToken()
           setToken(null)
           setUser(null)
-          localStorage.removeItem('echotag_token')
-          localStorage.removeItem('echotag_user_obj')
         }
       } finally {
-        setIsLoading(false)
+        if (active) setIsLoading(false)
       }
     }
-    void loadUser()
-  }, [token])
-
-  const setAuthSession = useCallback((authData: AuthResponse) => {
-    const { access_token, user: userData } = authData
-    setToken(access_token)
-    setUser(userData)
-    localStorage.setItem('echotag_token', access_token)
-    localStorage.setItem('echotag_user_obj', JSON.stringify(userData))
-    if (userData?.name) {
-      localStorage.setItem('echotag_user', userData.name)
+    void restoreSession()
+    return () => {
+      active = false
     }
   }, [])
 
+  const setAuthSession = useCallback((authData: AuthResponse) => {
+    scrubLegacyAuthStorage()
+    const { access_token, user: userData } = authData
+    setAccessToken(access_token)
+    setToken(access_token)
+    setUser(userData)
+  }, [])
+
   const login = useCallback(
-    async (email: string, password: string): Promise<AuthResponse> => {
-      const data = await loginUser(email, password)
+    async (email: string, password: string, totpCode?: string): Promise<AuthResponse> => {
+      const data = await loginUser(email, password, totpCode)
       setAuthSession(data)
       return data
     },
@@ -85,33 +88,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return data
   }, [setAuthSession])
 
-  const logout = useCallback(() => {
+  const clearLocalAuthState = useCallback(() => {
+    clearAccessToken()
     setToken(null)
     setUser(null)
-    localStorage.removeItem('echotag_token')
-    localStorage.removeItem('echotag_user_obj')
-    localStorage.removeItem('echotag_user')
+    scrubLegacyAuthStorage()
     clearOfflineRecordings()
   }, [])
 
+  const logout = useCallback(async (): Promise<void> => {
+    try {
+      await logoutUser()
+    } catch {
+      // Clear local session state even if network call fails
+    }
+    clearLocalAuthState()
+  }, [clearLocalAuthState])
+
+  const logoutEverywhere = useCallback(async (): Promise<void> => {
+    try {
+      await logoutAllSessions()
+    } finally {
+      clearLocalAuthState()
+    }
+  }, [clearLocalAuthState])
+
   const updateUser = useCallback((updatedFields: Partial<User>) => {
     setUser((prev) => {
-      const next = { ...(prev ?? {}), ...updatedFields } as User
-      localStorage.setItem('echotag_user_obj', JSON.stringify(next))
-      if (next.name) {
-        localStorage.setItem('echotag_user', next.name)
-      }
-      return next
+      if (!prev) return prev
+      return { ...prev, ...updatedFields }
     })
   }, [])
 
   const updateProfileName = useCallback(async (newName: string): Promise<User> => {
     const updated = await updateProfile(newName)
     setUser(updated)
-    localStorage.setItem('echotag_user_obj', JSON.stringify(updated))
-    if (updated.name) {
-      localStorage.setItem('echotag_user', updated.name)
-    }
     return updated
   }, [])
 
@@ -124,6 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signup,
     loginDemoAccount,
     logout,
+    logoutEverywhere,
     updateUser,
     updateProfileName,
   }

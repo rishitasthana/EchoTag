@@ -6,10 +6,11 @@ export interface AuthContextValue {
   token: string | null
   isAuthenticated: boolean
   isLoading: boolean
-  login: (email: string, password: string) => Promise<AuthResponse>
+  login: (email: string, password: string, totpCode?: string) => Promise<AuthResponse>
   signup: (name: string, email: string, password: string) => Promise<AuthResponse>
   loginDemoAccount: () => Promise<AuthResponse>
-  logout: () => void
+  logout: () => Promise<void>
+  logoutEverywhere: () => Promise<void>
   updateUser: (updatedFields: Partial<User>) => void
   updateProfileName: (newName: string) => Promise<User>
 }

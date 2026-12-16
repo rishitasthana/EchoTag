@@ -203,10 +203,7 @@ def run_browser_checks(
                 page.goto(f"{fe_url}/", wait_until="networkidle", timeout=30000)
                 page.evaluate(
                     """async () => {
-                        const r = await fetch('/api/v1/auth/demo', {method: 'POST'});
-                        const d = await r.json();
-                        if (d.access_token) localStorage.setItem('echotag_token', d.access_token);
-                        if (d.user) localStorage.setItem('echotag_user_obj', JSON.stringify(d.user));
+                        await fetch('/api/v1/auth/demo', {method: 'POST', credentials: 'include'});
                     }"""
                 )
                 page.reload(wait_until="networkidle", timeout=30000)
@@ -254,17 +251,31 @@ def run_browser_checks(
                     except Exception:  # noqa: BLE001
                         flow_notes["export_download"] = "no_download_event"
 
-                # XSS check: verify React escaped XSS payload when put into job title via UI or API & opened in Player + Shared
-                tok = page.evaluate("() => localStorage.getItem('echotag_token')")
+                # XSS check: obtain short-lived token from refresh cookie and set XSS payload title
+                tok = page.evaluate(
+                    """async () => {
+                        const m = document.cookie.match(/(?:^|;\\s*)echotag_csrf=([^;]+)/);
+                        if (!m) return null;
+                        const r = await fetch('/api/v1/auth/refresh', {
+                            method: 'POST',
+                            credentials: 'include',
+                            headers: {'X-CSRF-Token': decodeURIComponent(m[1])}
+                        });
+                        if (!r.ok) return null;
+                        const d = await r.json();
+                        return d.access_token || null;
+                    }"""
+                )
                 if tok:
                     page.evaluate(
-                        f"""async () => {{
-                            await fetch('/api/v1/jobs/{target_jid}/title', {{
+                        """async ([jid, title, bearer]) => {
+                            await fetch('/api/v1/jobs/' + jid + '/title', {
                                 method: 'PUT',
-                                headers: {{'Content-Type': 'application/json', 'Authorization': 'Bearer ' + localStorage.getItem('echotag_token')}},
-                                body: JSON.stringify({{title: {json.dumps(xss_payload)}}})
-                            }});
-                        }}"""
+                                headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + bearer},
+                                body: JSON.stringify({title})
+                            });
+                        }""",
+                        [target_jid, xss_payload, tok],
                     )
                     page.reload(wait_until="networkidle")
                     page.wait_for_timeout(600)
@@ -285,13 +296,14 @@ def run_browser_checks(
                 # Share view in fresh incognito context
                 if tok:
                     sh_res = page.evaluate(
-                        f"""async () => {{
-                            const r = await fetch('/api/v1/jobs/{target_jid}/share', {{
+                        """async ([jid, bearer]) => {
+                            const r = await fetch('/api/v1/jobs/' + jid + '/share', {
                                 method: 'POST',
-                                headers: {{'Authorization': 'Bearer ' + localStorage.getItem('echotag_token')}}
-                            }});
+                                headers: {'Authorization': 'Bearer ' + bearer}
+                            });
                             return await r.json();
-                        }}"""
+                        }""",
+                        [target_jid, tok],
                     )
                     sh_tok = sh_res.get("share_token")
                     if sh_tok:
@@ -361,7 +373,7 @@ def run_browser_checks(
                 flow_notes["sw_forbidden_cached"] = []
 
             # ── 5. Logout Clears Offline Cache & Multi-User Isolation ─────────
-            page.evaluate("() => { localStorage.setItem('echotag_token', 'x'); }")
+            has_ls_token = page.evaluate("() => Boolean(localStorage.getItem('echotag_token'))")
             prof_btn = page.locator("button[aria-label='User Profile']").first
             if prof_btn.count() > 0:
                 prof_btn.click()
@@ -371,7 +383,7 @@ def run_browser_checks(
                     lo_btn.click()
                     page.wait_for_timeout(500)
             offline_cleared = page.evaluate("() => !localStorage.getItem('echotag_offline_recordings_v1') && !localStorage.getItem('echotag_token')")
-            flow_notes["logout_clears_cache"] = offline_cleared
+            flow_notes["logout_clears_cache"] = bool(offline_cleared and not has_ls_token)
 
             # ── 6. Axe-Core Accessibility Audit ──────────────────────────────
             axe = Axe()

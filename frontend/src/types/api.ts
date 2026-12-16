@@ -31,6 +31,8 @@ export interface User {
   email: string
   name: string
   tier?: string
+  is_demo?: boolean
+  totp_enabled?: boolean
   avatar_url?: string | null
   created_at?: string
 }
@@ -38,7 +40,18 @@ export interface User {
 export interface AuthResponse {
   access_token: string
   token_type?: string
+  csrf_token?: string | null
   user: User
+}
+
+export interface SessionItem {
+  session_id: string
+  family_id: string
+  created_at?: string
+  last_used_at?: string
+  expires_at?: string
+  user_agent?: string
+  ip_address?: string
 }
 
 export interface PipelineOptions {

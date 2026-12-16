@@ -1,4 +1,4 @@
-import axios, { type AxiosProgressEvent } from 'axios'
+import axios, { type AxiosProgressEvent, type InternalAxiosRequestConfig } from 'axios'
 import type {
   ApiKeyItem,
   AskResponse,
@@ -16,6 +16,7 @@ import type {
   Playlist,
   RecordingJob,
   SearchHit,
+  SessionItem,
   SubscriptionItem,
   SummaryLength,
   TranscriptSegment,
@@ -26,19 +27,100 @@ import type {
   WebhookItem,
 } from '../types/api'
 
+let _accessToken: string | null = null
+let _refreshPromise: Promise<AuthResponse | null> | null = null
+
+export const setAccessToken = (token: string | null): void => {
+  _accessToken = token || null
+}
+
+export const getAccessToken = (): string | null => _accessToken
+
+export const clearAccessToken = (): void => {
+  _accessToken = null
+}
+
+export const getCsrfTokenFromCookie = (): string => {
+  if (typeof document === 'undefined') return ''
+  const match = document.cookie.match(/(?:^|;\s*)echotag_csrf=([^;]+)/)
+  return match ? decodeURIComponent(match[1]) : ''
+}
+
 const api = axios.create({
   baseURL: '/api/v1',
   timeout: 600000, // 10 minutes
+  withCredentials: true,
 })
 
-// Attach Authorization header automatically if token exists in localStorage
+// Attach in-memory Authorization bearer token + CSRF header automatically
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('echotag_token')
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
+  if (_accessToken) {
+    config.headers.Authorization = `Bearer ${_accessToken}`
+  }
+  const method = (config.method || 'get').toUpperCase()
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+    const csrf = getCsrfTokenFromCookie()
+    if (csrf) {
+      config.headers['X-CSRF-Token'] = csrf
+    }
   }
   return config
 })
+
+export const refreshSession = async (): Promise<AuthResponse | null> => {
+  const csrf = getCsrfTokenFromCookie()
+  if (!csrf) return null
+  if (_refreshPromise) return _refreshPromise
+
+  _refreshPromise = (async () => {
+    try {
+      const res = await axios.post<AuthResponse>(
+        '/api/v1/auth/refresh',
+        null,
+        {
+          withCredentials: true,
+          headers: { 'X-CSRF-Token': csrf },
+          timeout: 15000,
+        }
+      )
+      setAccessToken(res.data.access_token)
+      return res.data
+    } catch {
+      clearAccessToken()
+      return null
+    } finally {
+      _refreshPromise = null
+    }
+  })()
+
+  return _refreshPromise
+}
+
+// Automatically rotate access token on 401 when a valid refresh session cookie exists
+api.interceptors.response.use(
+  (resp) => resp,
+  async (error) => {
+    const original = (error?.config ?? {}) as InternalAxiosRequestConfig & { _retry?: boolean }
+    const reqUrl = String(original.url || '')
+    const isAuthMutation =
+      reqUrl.includes('/auth/login') ||
+      reqUrl.includes('/auth/signup') ||
+      reqUrl.includes('/auth/refresh') ||
+      reqUrl.includes('/auth/demo') ||
+      reqUrl.includes('/auth/logout')
+
+    if (error?.response?.status === 401 && !original._retry && !isAuthMutation) {
+      original._retry = true
+      const refreshed = await refreshSession()
+      if (refreshed?.access_token) {
+        original.headers = original.headers ?? {}
+        original.headers.Authorization = `Bearer ${refreshed.access_token}`
+        return api(original)
+      }
+    }
+    return Promise.reject(error)
+  }
+)
 
 export interface StreamTokenResult {
   stream_token: string
@@ -175,7 +257,7 @@ export const streamJobEvents = (
   }
 ): (() => void) => {
   const controller = new AbortController()
-  const token = localStorage.getItem('echotag_token')
+  const token = getAccessToken()
 
   const headers: Record<string, string> = {
     Accept: 'text/event-stream',
@@ -189,6 +271,7 @@ export const streamJobEvents = (
       const resp = await fetch(`/api/v1/jobs/${encodeURIComponent(jobId)}/events`, {
         method: 'GET',
         headers,
+        credentials: 'include',
         signal: controller.signal,
       })
       if (!resp.ok || !resp.body) {
@@ -357,8 +440,14 @@ export const renameSpeaker = async (
 }
 
 // ── Authentication API ───────────────────────────────────────
-export const loginUser = async (email: string, password: string): Promise<AuthResponse> => {
-  const res = await api.post<AuthResponse>('/auth/login', { email, password })
+export const loginUser = async (
+  email: string,
+  password: string,
+  totpCode?: string
+): Promise<AuthResponse> => {
+  const payload: { email: string; password: string; totp_code?: string } = { email, password }
+  if (totpCode && totpCode.trim()) payload.totp_code = totpCode.trim()
+  const res = await api.post<AuthResponse>('/auth/login', payload)
   return res.data
 }
 
@@ -384,6 +473,30 @@ export const getMe = async (): Promise<User> => {
 
 export const demoLogin = async (): Promise<AuthResponse> => {
   const res = await api.post<AuthResponse>('/auth/demo')
+  return res.data
+}
+
+export const logoutUser = async (): Promise<void> => {
+  try {
+    await api.post('/auth/logout')
+  } finally {
+    clearAccessToken()
+  }
+}
+
+export const logoutAllSessions = async (): Promise<{ status: string; revoked_sessions?: number }> => {
+  const res = await api.post<{ status: string; revoked_sessions?: number }>('/auth/logout-all')
+  clearAccessToken()
+  return res.data
+}
+
+export const listSessions = async (): Promise<{ sessions?: SessionItem[] }> => {
+  const res = await api.get<{ sessions?: SessionItem[] }>('/auth/sessions')
+  return res.data
+}
+
+export const revokeSession = async (sessionId: string): Promise<Record<string, unknown>> => {
+  const res = await api.delete<Record<string, unknown>>(`/auth/sessions/${encodeURIComponent(sessionId)}`)
   return res.data
 }
 
