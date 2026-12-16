@@ -307,7 +307,7 @@ def test_media_range_206_startup_recovery_and_lens_exports():
             f"/api/v1/export/{job_id}/podcast/chapters",
         ):
             assert client.get(path).status_code == 401
-            assert client.get(path, headers=other_hdr).status_code == 403
+            assert client.get(path, headers=other_hdr).status_code == 404
             ok = client.get(path, headers=owner_hdr)
             assert ok.status_code == 200
             share_ok = client.get(path, params={"share_token": share_tok})

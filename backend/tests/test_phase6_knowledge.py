@@ -183,7 +183,7 @@ def test_related_chapters_similarity_and_isolation():
 
     try:
         assert client.get(f"/api/v1/jobs/{j1}/chapters/ch-asr1/related").status_code == 401
-        assert client.get(f"/api/v1/jobs/{j1}/chapters/ch-asr1/related", headers=hdr_b).status_code == 403
+        assert client.get(f"/api/v1/jobs/{j1}/chapters/ch-asr1/related", headers=hdr_b).status_code == 404
         assert client.get(f"/api/v1/jobs/{j1}/chapters/ch-missing/related", headers=hdr_a).status_code == 404
 
         rel_res = client.get(f"/api/v1/jobs/{j1}/chapters/ch-asr1/related", headers=hdr_a, params={"min_score": 0.45})
@@ -306,7 +306,7 @@ def test_summary_length_variants_caching_and_translation():
 
     try:
         assert client.get(f"/api/v1/jobs/{job_id}/summary").status_code == 401
-        assert client.get(f"/api/v1/jobs/{job_id}/summary", headers=hdr_x).status_code == 403
+        assert client.get(f"/api/v1/jobs/{job_id}/summary", headers=hdr_x).status_code == 404
         assert client.get("/api/v1/jobs/missing-id/summary", headers=hdr_o).status_code == 404
         assert client.get(f"/api/v1/jobs/{job_id}/summary", headers=hdr_o, params={"length": "essay"}).status_code == 422
 

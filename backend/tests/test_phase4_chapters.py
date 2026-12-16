@@ -154,7 +154,7 @@ def test_chapter_editor_auth_selective_recompute_and_stale_lenses():
             f"/api/v1/jobs/{job_id}/chapters",
             headers=other_hdr,
             json={"action": "rename", "chapter_id": "ch-0", "title": "Hack"},
-        ).status_code == 403
+        ).status_code == 404
         assert client.put(
             f"/api/v1/jobs/missing-{uuid.uuid4().hex[:6]}/chapters",
             headers=owner_hdr,
@@ -248,7 +248,7 @@ def test_chapter_thumbnails_serving_exports_and_video_fallback(tmp_path, monkeyp
         # Serving security & access paths
         url = f"/api/v1/jobs/{job_id}/chapters/ch-0/thumbnail"
         assert client.get(url).status_code == 401
-        assert client.get(url, headers={"Authorization": f"Bearer {other_tok}"}).status_code == 403
+        assert client.get(url, headers={"Authorization": f"Bearer {other_tok}"}).status_code == 404
         assert client.get(f"/api/v1/jobs/{job_id}/chapters/nonexistent/thumbnail", headers={"Authorization": f"Bearer {owner_tok}"}).status_code == 404
         assert client.get(f"/api/v1/jobs/{job_id}/chapters/bad.id/thumbnail", headers={"Authorization": f"Bearer {owner_tok}"}).status_code == 422
 

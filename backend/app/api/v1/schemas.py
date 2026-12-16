@@ -210,14 +210,19 @@ class SemanticSearchResponse(BaseModel):
 
 
 class SignUpRequest(BaseModel):
-    name: str
-    email: str
-    password: str
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1, max_length=120)
+    email: str = Field(..., min_length=3, max_length=254)
+    password: str = Field(..., min_length=12, max_length=128)
 
 
 class LoginRequest(BaseModel):
-    email: str
-    password: str
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(..., min_length=3, max_length=254)
+    password: str = Field(..., min_length=1, max_length=128)
+    totp_code: str | None = Field(default=None, max_length=32)
 
 
 class UserResponse(BaseModel):
@@ -225,6 +230,8 @@ class UserResponse(BaseModel):
     email: str
     name: str
     tier: str = "Pro"
+    is_demo: bool = False
+    totp_enabled: bool = False
     avatar_url: str | None = None
     created_at: datetime | None = None
 
@@ -232,7 +239,40 @@ class UserResponse(BaseModel):
 class AuthResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
+    csrf_token: str | None = None
     user: UserResponse
+
+
+class SessionItem(BaseModel):
+    session_id: str
+    family_id: str
+    created_at: str = ""
+    last_used_at: str = ""
+    expires_at: str = ""
+    user_agent: str = ""
+    ip_address: str = ""
+
+
+class SessionListResponse(BaseModel):
+    sessions: list[SessionItem] = []
+
+
+class TotpSetupResponse(BaseModel):
+    secret: str
+    otpauth_uri: str
+    recovery_codes: list[str]
+
+
+class TotpEnableRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(..., min_length=6, max_length=12)
+
+
+class TotpDisableRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    password: str = Field(..., min_length=1, max_length=128)
 
 
 class StreamTokenRequest(BaseModel):

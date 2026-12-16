@@ -49,7 +49,7 @@ def test_share_link_revocation_lifecycle():
 
         # Auth & ownership enforcement on revoke
         assert client.delete(f"/api/v1/jobs/{jid}/share").status_code == 401
-        assert client.delete(f"/api/v1/jobs/{jid}/share", headers=hdr_b).status_code == 403
+        assert client.delete(f"/api/v1/jobs/{jid}/share", headers=hdr_b).status_code == 404
         assert client.delete("/api/v1/jobs/nonexistent-id/share", headers=hdr_a).status_code == 404
 
         # Owner revoke -> 200 and old share token invalidated (404)

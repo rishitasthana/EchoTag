@@ -10,6 +10,7 @@ Endpoints:
 from __future__ import annotations
 
 import re
+import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
@@ -17,27 +18,56 @@ from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBea
 from app.api.v1.schemas import (
     AuthResponse,
     LoginRequest,
+    SessionItem,
+    SessionListResponse,
     SignUpRequest,
     StreamTokenRequest,
     StreamTokenResponse,
+    TotpDisableRequest,
+    TotpEnableRequest,
+    TotpSetupResponse,
     UpdateProfileRequest,
     UserResponse,
 )
 from app.core.config import settings
 from app.core.rate_limit import check_rate_limit
 from app.core.security import (
+    build_totp_uri,
+    constant_time_equals,
     create_access_token,
     decode_access_token,
+    decrypt_secret,
+    encrypt_secret,
+    generate_recovery_codes,
+    generate_totp_secret,
     hash_password,
+    hash_recovery_code,
+    validate_password_strength,
     verify_password,
+    verify_totp_code,
 )
 from app.models.api_key import authenticate_api_key
 from app.models.job import get_job
+from app.models.session import (
+    create_refresh_session,
+    list_active_sessions,
+    revoke_all_user_sessions,
+    revoke_session_by_id,
+    revoke_session_by_raw_token,
+    rotate_refresh_session,
+)
 from app.models.stream_token import create_stream_token, validate_stream_token
 from app.models.user import (
+    consume_recovery_code,
     create_user,
+    disable_totp,
+    enable_totp,
     get_user_by_email,
     get_user_by_id,
+    is_user_locked_out,
+    record_failed_login,
+    reset_login_failures,
+    set_totp_pending_secret,
     update_user_profile,
 )
 from app.services.demo_seed import ensure_demo_recording
@@ -45,6 +75,78 @@ from app.services.demo_seed import ensure_demo_recording
 router = APIRouter(prefix="/auth", tags=["auth"])
 bearer_scheme = HTTPBearer(auto_error=False)
 api_key_scheme = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+DEMO_EMAIL = "alex.asthana@echotag.ai"
+GENERIC_LOGIN_ERROR = "Invalid email or password."
+
+
+def _set_auth_cookies(response: Response, refresh_token: str, csrf_token: str) -> None:
+    is_prod = (settings.ENVIRONMENT or "").strip().lower() == "production"
+    max_age = max(1, int(settings.REFRESH_TOKEN_EXPIRE_DAYS)) * 86400
+    response.set_cookie(
+        key=settings.REFRESH_COOKIE_NAME,
+        value=refresh_token,
+        max_age=max_age,
+        httponly=True,
+        secure=is_prod,
+        samesite="lax",
+        path="/api/v1/auth",
+    )
+    response.set_cookie(
+        key=settings.CSRF_COOKIE_NAME,
+        value=csrf_token,
+        max_age=max_age,
+        httponly=False,
+        secure=is_prod,
+        samesite="lax",
+        path="/",
+    )
+
+
+def _clear_auth_cookies(response: Response) -> None:
+    response.delete_cookie(key=settings.REFRESH_COOKIE_NAME, path="/api/v1/auth")
+    response.delete_cookie(key=settings.CSRF_COOKIE_NAME, path="/")
+
+
+def _require_csrf(request: Request) -> None:
+    cookie_csrf = request.cookies.get(settings.CSRF_COOKIE_NAME) or ""
+    header_csrf = request.headers.get("X-CSRF-Token") or ""
+    if not cookie_csrf or not header_csrf or not constant_time_equals(cookie_csrf, header_csrf):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="CSRF validation failed.",
+        )
+
+
+def _sanitize_user_doc(user: dict) -> dict:
+    return {
+        k: v
+        for k, v in user.items()
+        if k
+        not in (
+            "_id",
+            "password_hash",
+            "totp_secret_encrypted",
+            "totp_pending_secret_encrypted",
+            "recovery_codes_hashes",
+        )
+    }
+
+
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client and request.client.host else "unknown"
+
+
+def get_owned_resource_or_404(
+    doc: dict | None,
+    current_user: dict,
+    *,
+    label: str = "Resource",
+) -> dict:
+    """Enforce S2 authorization: return uniform 404 when missing or owned by another user."""
+    if doc is None or doc.get("user_id") != current_user.get("user_id"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"{label} not found.")
+    return doc
 
 
 async def get_current_user(
@@ -88,14 +190,22 @@ async def require_current_user(
     return user
 
 
+async def require_non_demo_user(
+    user: dict = Depends(require_current_user),  # noqa: B008
+) -> dict:
+    """Block the shared demo account from outbound URL imports, webhooks, API keys, and integrations."""
+    if user.get("is_demo") or user.get("email") == DEMO_EMAIL:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo account cannot configure external integrations or outbound URLs.",
+        )
+    return user
+
+
 async def require_job_owner(job_id: str, current_user: dict) -> dict:
-    """Fetch job or raise 404, and enforce strict per-user ownership (403)."""
+    """Fetch job or raise uniform 404 for both missing and non-owned recordings (S2)."""
     job = await get_job(job_id)
-    if job is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
-    if job.get("user_id") != current_user.get("user_id"):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden: You do not own this recording.")
-    return job
+    return get_owned_resource_or_404(job, current_user, label="Job")
 
 
 async def resolve_authorized_job(
@@ -125,12 +235,11 @@ async def resolve_authorized_job(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    job = await get_job(job_id)
-    if job is None:
+    if allow_share_token and share_token:
+        job = await get_job(job_id)
+        if job and job.get("share_token") and constant_time_equals(share_token, str(job.get("share_token"))):
+            return job
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
-
-    if allow_share_token and share_token and job.get("share_token") and share_token == job.get("share_token"):
-        return job
 
     user: dict | None = None
     if allow_stream_token and stream_token:
@@ -162,14 +271,38 @@ async def resolve_authorized_job(
             detail=f"API key lacks required '{require_scope}' scope.",
         )
 
-    if job.get("user_id") != user.get("user_id"):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden: You do not own this recording.")
-    return job
+    job = await get_job(job_id)
+    return get_owned_resource_or_404(job, user, label="Job")
+
+
+async def _issue_session_response(
+    response: Response,
+    request: Request,
+    user: dict,
+) -> AuthResponse:
+    safe_user = _sanitize_user_doc(user)
+    ua = request.headers.get("user-agent", "")
+    ip = _client_ip(request)
+    refresh_tok, _ = await create_refresh_session(
+        safe_user["user_id"],
+        user_agent=ua,
+        ip_address=ip,
+    )
+    csrf_tok = secrets.token_urlsafe(24)
+    _set_auth_cookies(response, refresh_tok, csrf_tok)
+    access_tok = create_access_token({"sub": safe_user["user_id"], "email": safe_user["email"]})
+    response.headers["Cache-Control"] = "no-store"
+    return AuthResponse(
+        access_token=access_tok,
+        csrf_token=csrf_tok,
+        user=UserResponse(**safe_user),
+    )
 
 
 @router.post("/signup", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
-async def signup(payload: SignUpRequest) -> AuthResponse:
-    """Create a new user account and return an access token."""
+async def signup(payload: SignUpRequest, request: Request, response: Response) -> AuthResponse:
+    """Create a new user account, bind a rotating refresh cookie, and return a short-lived access token."""
+    check_rate_limit(f"auth_signup:{_client_ip(request)}", settings.AUTH_RATE_LIMIT_PER_MIN)
     email = payload.email.strip().lower()
     if not re.match(r"[^@]+@[^@]+\.[^@]+", email):
         raise HTTPException(
@@ -177,10 +310,11 @@ async def signup(payload: SignUpRequest) -> AuthResponse:
             detail="Please provide a valid email address.",
         )
 
-    if len(payload.password) < 6:
+    pw_err = validate_password_strength(payload.password)
+    if pw_err:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Password must be at least 6 characters long.",
+            detail=pw_err,
         )
 
     name = payload.name.strip()
@@ -196,38 +330,200 @@ async def signup(payload: SignUpRequest) -> AuthResponse:
 
     p_hash = hash_password(payload.password)
     user = await create_user(email=email, password_hash=p_hash, name=name)
-
-    token = create_access_token({"sub": user["user_id"], "email": user["email"]})
-    return AuthResponse(
-        access_token=token,
-        user=UserResponse(**user),
-    )
-
-
-def _client_ip(request: Request) -> str:
-    return request.client.host if request.client and request.client.host else "unknown"
+    return await _issue_session_response(response, request, user)
 
 
 @router.post("/login", response_model=AuthResponse)
-async def login(payload: LoginRequest, request: Request) -> AuthResponse:
-    """Authenticate with email and password."""
+async def login(payload: LoginRequest, request: Request, response: Response) -> AuthResponse:
+    """Authenticate with email, password, and optional TOTP/recovery code using generic errors and lockout."""
     check_rate_limit(f"auth_login:{_client_ip(request)}", settings.AUTH_RATE_LIMIT_PER_MIN)
     email = payload.email.strip().lower()
     user = await get_user_by_email(email)
 
-    if not user or not verify_password(payload.password, user.get("password_hash", "")):
+    locked, retry_after = is_user_locked_out(user)
+    if locked:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password. Please check your credentials.",
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many failed login attempts. Try again in {retry_after} seconds.",
+            headers={"Retry-After": str(retry_after)},
         )
 
-    user_public = {k: v for k, v in user.items() if k != "password_hash"}
-    token = create_access_token({"sub": user["user_id"], "email": user["email"]})
+    pw_ok = verify_password(payload.password, (user or {}).get("password_hash", ""))
+    if not user or not pw_ok:
+        if user:
+            is_now_locked, lock_retry = await record_failed_login(
+                email,
+                threshold=settings.LOGIN_LOCKOUT_THRESHOLD,
+                lockout_seconds=settings.LOGIN_LOCKOUT_SECONDS,
+            )
+            if is_now_locked:
+                # Clear generic failure first; subsequent logins return 429 with Retry-After,
+                # or let failed attempt count stay recorded while keeping non-enumeration on wrong pw.
+                _ = lock_retry
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=GENERIC_LOGIN_ERROR,
+        )
 
-    return AuthResponse(
-        access_token=token,
-        user=UserResponse(**user_public),
+    if settings.ENABLE_TOTP and user.get("totp_enabled"):
+        code = (payload.totp_code or "").strip()
+        secret = decrypt_secret(user.get("totp_secret_encrypted") or "")
+        totp_valid = bool(secret and verify_totp_code(secret, code))
+        if not totp_valid and code:
+            totp_valid = await consume_recovery_code(user["user_id"], hash_recovery_code(code))
+        if not totp_valid:
+            await record_failed_login(
+                email,
+                threshold=settings.LOGIN_LOCKOUT_THRESHOLD,
+                lockout_seconds=settings.LOGIN_LOCKOUT_SECONDS,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=GENERIC_LOGIN_ERROR,
+            )
+
+    await reset_login_failures(user["user_id"])
+    return await _issue_session_response(response, request, user)
+
+
+@router.post("/refresh", response_model=AuthResponse)
+async def refresh_session(request: Request, response: Response) -> AuthResponse:
+    """Rotate HttpOnly refresh cookie (with CSRF double-submit & reuse detection) for a fresh access JWT."""
+    check_rate_limit(f"auth_refresh:{_client_ip(request)}", settings.AUTH_RATE_LIMIT_PER_MIN * 2)
+    _require_csrf(request)
+    raw_refresh = request.cookies.get(settings.REFRESH_COOKIE_NAME)
+    if not raw_refresh:
+        _clear_auth_cookies(response)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh session expired or missing.",
+        )
+
+    new_raw, session_doc, err = await rotate_refresh_session(
+        raw_refresh,
+        user_agent=request.headers.get("user-agent", ""),
+        ip_address=_client_ip(request),
     )
+    if err or not new_raw or not session_doc:
+        _clear_auth_cookies(response)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh session revoked or expired.",
+        )
+
+    user = await get_user_by_id(session_doc["user_id"])
+    if not user:
+        _clear_auth_cookies(response)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User account unavailable.",
+        )
+
+    csrf_tok = secrets.token_urlsafe(24)
+    _set_auth_cookies(response, new_raw, csrf_tok)
+    access_tok = create_access_token({"sub": user["user_id"], "email": user["email"]})
+    response.headers["Cache-Control"] = "no-store"
+    return AuthResponse(
+        access_token=access_tok,
+        csrf_token=csrf_tok,
+        user=UserResponse(**_sanitize_user_doc(user)),
+    )
+
+
+@router.post("/logout")
+async def logout(request: Request, response: Response) -> dict:
+    """Revoke current refresh session and clear authentication cookies."""
+    raw_refresh = request.cookies.get(settings.REFRESH_COOKIE_NAME)
+    if raw_refresh:
+        _require_csrf(request)
+        await revoke_session_by_raw_token(raw_refresh)
+    _clear_auth_cookies(response)
+    return {"status": "ok", "message": "Signed out."}
+
+
+@router.post("/logout-all")
+async def logout_everywhere(
+    response: Response,
+    user: dict = Depends(require_current_user),  # noqa: B008
+) -> dict:
+    """Revoke all active refresh sessions for the authenticated user ("Sign out everywhere")."""
+    revoked_count = await revoke_all_user_sessions(user["user_id"], reason="logout_all")
+    _clear_auth_cookies(response)
+    return {"status": "ok", "revoked_sessions": revoked_count}
+
+
+@router.get("/sessions", response_model=SessionListResponse)
+async def get_sessions(
+    user: dict = Depends(require_current_user),  # noqa: B008
+) -> SessionListResponse:
+    """List active refresh sessions for the current user (never returns token hashes)."""
+    items = await list_active_sessions(user["user_id"])
+    return SessionListResponse(sessions=[SessionItem(**s) for s in items])
+
+
+@router.delete("/sessions/{session_id}")
+async def terminate_session(
+    session_id: str,
+    user: dict = Depends(require_current_user),  # noqa: B008
+) -> dict:
+    """Revoke an active refresh session family owned by the current user."""
+    ok = await revoke_session_by_id(user["user_id"], session_id)
+    if not ok:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
+    return {"status": "revoked", "session_id": session_id}
+
+
+@router.post("/totp/setup", response_model=TotpSetupResponse)
+async def totp_setup(
+    user: dict = Depends(require_current_user),  # noqa: B008
+) -> TotpSetupResponse:
+    """Begin TOTP 2FA setup by generating a pending secret and single-use recovery codes."""
+    if not settings.ENABLE_TOTP:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="TOTP two-factor authentication is disabled.")
+    secret = generate_totp_secret()
+    codes = generate_recovery_codes(6)
+    await set_totp_pending_secret(
+        user["user_id"],
+        pending_secret_encrypted=encrypt_secret(secret),
+        recovery_hashes=[hash_recovery_code(c) for c in codes],
+    )
+    return TotpSetupResponse(
+        secret=secret,
+        otpauth_uri=build_totp_uri(secret, user["email"]),
+        recovery_codes=codes,
+    )
+
+
+@router.post("/totp/enable")
+async def totp_enable(
+    payload: TotpEnableRequest,
+    user: dict = Depends(require_current_user),  # noqa: B008
+) -> dict:
+    """Verify a TOTP code against the pending setup secret and activate 2FA."""
+    if not settings.ENABLE_TOTP:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="TOTP two-factor authentication is disabled.")
+    full_user = await get_user_by_email(user["email"])
+    pending_enc = (full_user or {}).get("totp_pending_secret_encrypted") or ""
+    secret = decrypt_secret(pending_enc)
+    if not secret or not verify_totp_code(secret, payload.code):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid TOTP verification code.")
+    await enable_totp(user["user_id"], encrypt_secret(secret))
+    return {"status": "enabled", "totp_enabled": True}
+
+
+@router.post("/totp/disable")
+async def totp_disable(
+    payload: TotpDisableRequest,
+    user: dict = Depends(require_current_user),  # noqa: B008
+) -> dict:
+    """Verify the user's password and disable TOTP 2FA."""
+    if not settings.ENABLE_TOTP:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="TOTP two-factor authentication is disabled.")
+    full_user = await get_user_by_email(user["email"])
+    if not full_user or not verify_password(payload.password, full_user.get("password_hash", "")):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=GENERIC_LOGIN_ERROR)
+    await disable_totp(user["user_id"])
+    return {"status": "disabled", "totp_enabled": False}
 
 
 @router.post("/stream-token", response_model=StreamTokenResponse)
@@ -312,26 +608,23 @@ async def update_me(
 
 
 @router.post("/demo", response_model=AuthResponse)
-async def login_demo(request: Request) -> AuthResponse:
-    """1-Click Evaluator Demo Sign-In with guaranteed seeded recording."""
+async def login_demo(request: Request, response: Response) -> AuthResponse:
+    """1-Click Evaluator Demo Sign-In with isolated demo flag and seeded recording."""
     check_rate_limit(f"auth_demo:{_client_ip(request)}", settings.AUTH_RATE_LIMIT_PER_MIN)
-    demo_email = "alex.asthana@echotag.ai"
-    user = await get_user_by_email(demo_email)
+    user = await get_user_by_email(DEMO_EMAIL)
     if not user:
         p_hash = hash_password("EchoTagDemo2026!")
         user = await create_user(
-            email=demo_email,
+            email=DEMO_EMAIL,
             password_hash=p_hash,
             name="Alex Asthana",
             tier="Pro Studio",
+            is_demo=True,
         )
     else:
-        user = {k: v for k, v in user.items() if k != "password_hash"}
+        if not user.get("is_demo"):
+            user = await update_user_profile(user["user_id"], {"is_demo": True}) or user
+        user = _sanitize_user_doc(user)
 
     await ensure_demo_recording(user["user_id"])
-
-    token = create_access_token({"sub": user["user_id"], "email": user["email"]})
-    return AuthResponse(
-        access_token=token,
-        user=UserResponse(**user),
-    )
+    return await _issue_session_response(response, request, user)

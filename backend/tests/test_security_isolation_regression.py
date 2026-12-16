@@ -125,7 +125,7 @@ def test_strict_auth_and_ownership_isolation_across_all_job_and_export_routes():
         ]
 
         for method, path, body in checks:
-            for hdrs, expected in [(None, 401), (hdr_bad, 401), (hdr_b, 403)]:
+            for hdrs, expected in [(None, 401), (hdr_bad, 401), (hdr_b, 404)]:
                 kwargs = {"headers": hdrs} if hdrs else {}
                 if body is not None:
                     kwargs["json"] = body

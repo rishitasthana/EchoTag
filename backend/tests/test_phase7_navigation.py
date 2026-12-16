@@ -70,7 +70,7 @@ def test_clips_endpoint_auth_validation_ffmpeg_and_cleanup():
     try:
         url = f"/api/v1/jobs/{job_id}/clips"
         assert client.post(url, json={"start": 0.0, "end": 3.0, "format": "audio"}).status_code == 401
-        assert client.post(url, headers=hdr_x, json={"start": 0.0, "end": 3.0, "format": "audio"}).status_code == 403
+        assert client.post(url, headers=hdr_x, json={"start": 0.0, "end": 3.0, "format": "audio"}).status_code == 404
         assert client.post("/api/v1/jobs/missing-job/clips", headers=hdr_o, json={"start": 0.0, "end": 3.0, "format": "audio"}).status_code == 404
 
         # Validation: negative start, end <= start, > 600s, video format on WAV
@@ -185,7 +185,7 @@ def test_density_series_and_compare_and_playlists():
         assert client.post("/api/v1/compare", json={"a": j_a1, "b": j_a2}).status_code == 401
         assert client.post("/api/v1/compare", headers=hdr_a, json={"a": j_a1, "b": j_a1}).status_code == 422
         assert client.post("/api/v1/compare", headers=hdr_a, json={"a": j_a1, "b": "nonexistent"}).status_code == 404
-        assert client.post("/api/v1/compare", headers=hdr_a, json={"a": j_a1, "b": j_b}).status_code == 403
+        assert client.post("/api/v1/compare", headers=hdr_a, json={"a": j_a1, "b": j_b}).status_code == 404
 
         cmp_res = client.post("/api/v1/compare", headers=hdr_a, json={"a": j_a1, "b": j_a2})
         assert cmp_res.status_code == 200

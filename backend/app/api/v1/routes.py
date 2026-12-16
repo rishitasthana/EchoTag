@@ -75,8 +75,10 @@ from pydantic import ValidationError
 from app.api.v1.auth import (
     bearer_scheme,
     get_current_user,
+    get_owned_resource_or_404,
     require_current_user,
     require_job_owner,
+    require_non_demo_user,
     resolve_authorized_job,
 )
 from app.api.v1.auth import router as auth_router
@@ -216,6 +218,9 @@ from app.services.webhooks import deliver_single_webhook
 from app.worker.tasks import process_audio_task
 
 router = APIRouter()
+public_router = APIRouter()
+stream_router = APIRouter()
+private_router = APIRouter(dependencies=[Depends(require_current_user)])
 router.include_router(export_router)
 router.include_router(auth_router)
 
@@ -357,7 +362,7 @@ def _validate_pipeline_options(raw_options: dict | None) -> dict:
         ) from exc
 
 
-@router.post("/upload", response_model=UploadResponse, status_code=status.HTTP_202_ACCEPTED)
+@private_router.post("/upload", response_model=UploadResponse, status_code=status.HTTP_202_ACCEPTED)
 async def upload_audio(
     file: UploadFile = File(...),  # noqa: B008
     force: bool = Query(False),
@@ -422,10 +427,10 @@ async def upload_audio(
     return UploadResponse(job_id=job_id)
 
 
-@router.post("/import-url", response_model=UploadResponse, status_code=status.HTTP_202_ACCEPTED)
+@private_router.post("/import-url", response_model=UploadResponse, status_code=status.HTTP_202_ACCEPTED)
 async def import_url_audio(
     payload: ImportUrlRequest,
-    current_user: dict = Depends(require_current_user),  # noqa: B008
+    current_user: dict = Depends(require_non_demo_user),  # noqa: B008
 ) -> UploadResponse:
     """
     Download audio from remote YouTube, podcast, or direct web stream URL,
@@ -470,7 +475,7 @@ async def import_url_audio(
     return UploadResponse(job_id=job_id, message=f"Imported '{derived_title}' and queued for processing.")
 
 
-@router.get("/jobs/{job_id}/events")
+@stream_router.get("/jobs/{job_id}/events")
 async def job_events(
     job_id: str,
     token: str | None = Query(None),
@@ -533,7 +538,7 @@ async def job_events(
     )
 
 
-@router.get("/status/{job_id}", response_model=StatusResponse)
+@private_router.get("/status/{job_id}", response_model=StatusResponse)
 async def get_status(
     job_id: str,
     current_user: dict = Depends(require_current_user),  # noqa: B008
@@ -614,7 +619,7 @@ def _enrich_job_payload(job: dict) -> dict:
     return job
 
 
-@router.get("/results/{job_id}", response_model=JobResult)
+@private_router.get("/results/{job_id}", response_model=JobResult)
 async def get_results(
     job_id: str,
     redact: bool = Query(False),
@@ -628,7 +633,7 @@ async def get_results(
     return JobResult(**enriched)
 
 
-@router.get("/media/{job_id}")
+@stream_router.get("/media/{job_id}")
 async def stream_media(
     job_id: str,
     request: Request,
@@ -659,7 +664,7 @@ async def stream_media(
     return _serve_media_with_range(request, audio_path, media_type or "application/octet-stream", job["filename"])
 
 
-@router.get("/audio/{job_id}")
+@stream_router.get("/audio/{job_id}")
 async def stream_audio(
     job_id: str,
     request: Request,
@@ -681,7 +686,7 @@ async def stream_audio(
     )
 
 
-@router.get("/jobs", response_model=JobListResponse)
+@public_router.get("/jobs", response_model=JobListResponse)
 async def get_recent_jobs(
     limit: int = 50,
     current_user: dict | None = Depends(get_current_user),  # noqa: B008
@@ -694,7 +699,7 @@ async def get_recent_jobs(
     return JobListResponse(jobs=jobs)
 
 
-@router.delete("/jobs/{job_id}")
+@private_router.delete("/jobs/{job_id}")
 async def remove_job(
     job_id: str,
     current_user: dict = Depends(require_current_user),  # noqa: B008
@@ -710,7 +715,7 @@ async def remove_job(
     return {"status": "ok", "message": f"Job {job_id} deleted successfully."}
 
 
-@router.post("/jobs/{job_id}/retry")
+@private_router.post("/jobs/{job_id}/retry")
 async def retry_job(
     job_id: str,
     current_user: dict = Depends(require_current_user),  # noqa: B008
@@ -723,7 +728,7 @@ async def retry_job(
     return {"status": "ok", "message": f"Job {job_id} re-queued for processing."}
 
 
-@router.post("/jobs/{job_id}/ask", response_model=AskQuestionResponse)
+@private_router.post("/jobs/{job_id}/ask", response_model=AskQuestionResponse)
 async def ask_job_question(
     job_id: str,
     payload: AskQuestionRequest,
@@ -746,7 +751,7 @@ async def ask_job_question(
     return AskQuestionResponse(**res)
 
 
-@router.get("/search", response_model=SemanticSearchResponse)
+@private_router.get("/search", response_model=SemanticSearchResponse)
 async def search_recordings(
     q: str = Query(..., min_length=1),
     current_user: dict = Depends(require_current_user),  # noqa: B008
@@ -821,11 +826,7 @@ async def _apply_and_persist_chapter_edit(
     payload: UpdateChaptersRequest,
     current_user: dict,
 ):
-    job = await get_job(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Job not found.")
-    if job.get("user_id") != current_user.get("user_id"):
-        raise HTTPException(status_code=403, detail="Forbidden: You do not own this recording.")
+    job = get_owned_resource_or_404(await get_job(job_id), current_user, label="Job")
 
     chapters_payload = [ch.model_dump() for ch in payload.chapters] if payload.chapters is not None else None
     try:
@@ -867,7 +868,7 @@ async def _apply_and_persist_chapter_edit(
     }
 
 
-@router.put("/jobs/{job_id}/chapters")
+@private_router.put("/jobs/{job_id}/chapters")
 async def update_job_chapters(
     job_id: str,
     payload: UpdateChaptersRequest,
@@ -877,7 +878,7 @@ async def update_job_chapters(
     return await _apply_and_persist_chapter_edit(job_id, payload, current_user)
 
 
-@router.put("/chapters/{job_id}")
+@private_router.put("/chapters/{job_id}")
 async def update_chapters(
     job_id: str,
     payload: UpdateChaptersRequest,
@@ -887,7 +888,7 @@ async def update_chapters(
     return await _apply_and_persist_chapter_edit(job_id, payload, current_user)
 
 
-@router.get("/jobs/{job_id}/chapters/{chapter_id}/thumbnail")
+@stream_router.get("/jobs/{job_id}/chapters/{chapter_id}/thumbnail")
 async def get_chapter_thumbnail(
     job_id: str,
     chapter_id: str,
@@ -943,7 +944,7 @@ async def get_chapter_thumbnail(
     )
 
 
-@router.get("/evaluation")
+@public_router.get("/evaluation")
 async def get_evaluation_metrics():
     """Return stored WER, Pk, and WindowDiff benchmark results, or instructions if not yet run."""
     data = load_benchmark_results()
@@ -960,7 +961,7 @@ async def get_evaluation_metrics():
     return {"available": True, "results": data}
 
 
-@router.put("/jobs/{job_id}/transcript")
+@private_router.put("/jobs/{job_id}/transcript")
 async def update_transcript(
     job_id: str,
     payload: UpdateTranscriptRequest,
@@ -978,7 +979,7 @@ async def update_transcript(
     return {"status": "ok", "message": "Transcript updated successfully"}
 
 
-@router.put("/jobs/{job_id}/speakers")
+@private_router.put("/jobs/{job_id}/speakers")
 async def rename_speaker(
     job_id: str,
     payload: RenameSpeakerRequest,
@@ -993,7 +994,7 @@ async def rename_speaker(
     return {"status": "ok", "message": f"Renamed '{payload.old_speaker}' to '{payload.new_speaker}'"}
 
 
-@router.put("/jobs/{job_id}/progress")
+@private_router.put("/jobs/{job_id}/progress")
 async def update_progress(
     job_id: str,
     payload: UpdateProgressRequest,
@@ -1006,7 +1007,7 @@ async def update_progress(
     return {"status": "ok", "playback_position": payload.position}
 
 
-@router.put("/jobs/{job_id}/action-items/{idx}")
+@private_router.put("/jobs/{job_id}/action-items/{idx}")
 async def update_action_item(
     job_id: str,
     idx: int,
@@ -1023,7 +1024,7 @@ async def update_action_item(
     return {"status": "ok", "action_items": updated_items}
 
 
-@router.put("/jobs/{job_id}/title")
+@private_router.put("/jobs/{job_id}/title")
 async def update_title(
     job_id: str,
     payload: UpdateTitleRequest,
@@ -1040,7 +1041,7 @@ async def update_title(
     return {"status": "ok", "title": trimmed}
 
 
-@router.post("/jobs/{job_id}/share")
+@private_router.post("/jobs/{job_id}/share")
 async def share_job(
     job_id: str,
     current_user: dict = Depends(require_current_user),  # noqa: B008
@@ -1059,7 +1060,7 @@ async def share_job(
     }
 
 
-@router.delete("/jobs/{job_id}/share")
+@private_router.delete("/jobs/{job_id}/share")
 async def revoke_job_share(
     job_id: str,
     current_user: dict = Depends(require_current_user),  # noqa: B008
@@ -1070,7 +1071,7 @@ async def revoke_job_share(
     return {"status": "ok", "message": "Share link revoked."}
 
 
-@router.post("/jobs/{job_id}/lens/{lens}/generate", response_model=LensEnvelopeResponse)
+@private_router.post("/jobs/{job_id}/lens/{lens}/generate", response_model=LensEnvelopeResponse)
 async def generate_job_lens(
     job_id: str,
     lens: LensName,
@@ -1080,11 +1081,7 @@ async def generate_job_lens(
     """Generate or partially regenerate a specific lens (`overview|study|meeting|podcast`) for an owned job."""
     check_rate_limit(f"lens_gen:{current_user['user_id']}", settings.LENS_RATE_LIMIT_PER_MIN)
 
-    job = await get_job(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Job not found.")
-    if job.get("user_id") != current_user.get("user_id"):
-        raise HTTPException(status_code=403, detail="Forbidden: You do not own this recording.")
+    job = await require_job_owner(job_id, current_user)
     if job.get("status") != "done":
         raise HTTPException(status_code=400, detail="Recording is not finished processing yet.")
 
@@ -1103,18 +1100,14 @@ async def generate_job_lens(
     return LensEnvelopeResponse(lens=lens, **envelope)
 
 
-@router.get("/jobs/{job_id}/lens/{lens}", response_model=LensEnvelopeResponse)
+@private_router.get("/jobs/{job_id}/lens/{lens}", response_model=LensEnvelopeResponse)
 async def get_job_lens(
     job_id: str,
     lens: LensName,
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ) -> LensEnvelopeResponse:
     """Retrieve stored lens output (`overview|study|meeting|podcast`) for an owned job."""
-    job = await get_job(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Job not found.")
-    if job.get("user_id") != current_user.get("user_id"):
-        raise HTTPException(status_code=403, detail="Forbidden: You do not own this recording.")
+    job = await require_job_owner(job_id, current_user)
 
     lens_outputs = job.get("lens_outputs") or {}
     envelope = lens_outputs.get(lens)
@@ -1130,24 +1123,20 @@ async def get_job_lens(
     return LensEnvelopeResponse(lens=lens, **envelope)
 
 
-@router.put("/jobs/{job_id}/lens")
+@private_router.put("/jobs/{job_id}/lens")
 async def set_job_lens(
     job_id: str,
     payload: UpdateLensRequest,
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ):
     """Persist the active viewing lens (`overview|study|meeting|podcast`) for an owned job."""
-    job = await get_job(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Job not found.")
-    if job.get("user_id") != current_user.get("user_id"):
-        raise HTTPException(status_code=403, detail="Forbidden: You do not own this recording.")
+    await require_job_owner(job_id, current_user)
 
     await update_job_lens(job_id, payload.lens)
     return {"status": "ok", "lens": payload.lens}
 
 
-@router.post("/jobs/{job_id}/study-guide")
+@private_router.post("/jobs/{job_id}/study-guide")
 async def regenerate_study_guide(
     job_id: str,
     current_user: dict = Depends(require_current_user),  # noqa: B008
@@ -1164,7 +1153,7 @@ async def regenerate_study_guide(
     return {"status": "ok", "study_guide": envelope["items"], "lens_output": envelope}
 
 
-@router.get("/shared/{token}", response_model=JobResult)
+@public_router.get("/shared/{token}", response_model=JobResult)
 async def get_shared_recording(token: str, redact: bool = Query(False)) -> JobResult:
     """Public read-only recording view, with optional PII redaction view (`?redact=true`)."""
     job = await get_job_by_share_token(token)
@@ -1176,7 +1165,7 @@ async def get_shared_recording(token: str, redact: bool = Query(False)) -> JobRe
     return JobResult(**enriched)
 
 
-@router.get("/shared/{token}/audio")
+@public_router.get("/shared/{token}/audio")
 async def stream_shared_audio(token: str, request: Request):
     """Public read-only media stream for shared links with HTTP Range support."""
     if request.query_params.get("token") is not None or request.query_params.get("stream_token") is not None:
@@ -1196,7 +1185,7 @@ async def stream_shared_audio(token: str, request: Request):
     return _serve_media_with_range(request, audio_path, media_type or "audio/mpeg", job["filename"])
 
 
-@router.get("/entities", response_model=EntitiesIndexResponse)
+@private_router.get("/entities", response_model=EntitiesIndexResponse)
 async def get_library_entities(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ) -> EntitiesIndexResponse:
@@ -1216,7 +1205,7 @@ async def get_library_entities(
     )
 
 
-@router.get("/entities/{entity_type}/{value}", response_model=EntityMentionsResponse)
+@private_router.get("/entities/{entity_type}/{value}", response_model=EntityMentionsResponse)
 async def get_entity_mentions_detail(
     entity_type: str,
     value: str,
@@ -1243,7 +1232,7 @@ async def get_entity_mentions_detail(
     return EntityMentionsResponse(type=norm_type, value=norm_val, mentions=mentions)
 
 
-@router.get("/jobs/{job_id}/chapters/{chapter_id}/related", response_model=RelatedChaptersResponse)
+@private_router.get("/jobs/{job_id}/chapters/{chapter_id}/related", response_model=RelatedChaptersResponse)
 async def get_related_chapters(
     job_id: str,
     chapter_id: str,
@@ -1252,11 +1241,7 @@ async def get_related_chapters(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ) -> RelatedChaptersResponse:
     """Return semantically similar chapters from the authenticated user's OTHER recordings."""
-    job = await get_job(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Job not found.")
-    if job.get("user_id") != current_user.get("user_id"):
-        raise HTTPException(status_code=403, detail="Forbidden: You do not own this recording.")
+    job = await require_job_owner(job_id, current_user)
 
     chapters = ensure_chapter_ids(job.get("chapters") or [])
     target_ch = next((c for c in chapters if c["chapter_id"] == chapter_id), None)
@@ -1279,7 +1264,7 @@ async def get_related_chapters(
     return RelatedChaptersResponse(job_id=job_id, chapter_id=chapter_id, related=related)
 
 
-@router.get("/vocabulary", response_model=VocabularyListResponse)
+@private_router.get("/vocabulary", response_model=VocabularyListResponse)
 async def list_user_vocabulary(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ) -> VocabularyListResponse:
@@ -1288,7 +1273,7 @@ async def list_user_vocabulary(
     return VocabularyListResponse(terms=[VocabularyItemResponse(**t) for t in terms])
 
 
-@router.post("/vocabulary", response_model=VocabularyItemResponse, status_code=status.HTTP_201_CREATED)
+@private_router.post("/vocabulary", response_model=VocabularyItemResponse, status_code=status.HTTP_201_CREATED)
 async def create_user_vocabulary_term(
     payload: VocabularyCreateRequest,
     current_user: dict = Depends(require_current_user),  # noqa: B008
@@ -1303,7 +1288,7 @@ async def create_user_vocabulary_term(
     return VocabularyItemResponse(**doc)
 
 
-@router.put("/vocabulary/{term_id}", response_model=VocabularyItemResponse)
+@private_router.put("/vocabulary/{term_id}", response_model=VocabularyItemResponse)
 async def update_user_vocabulary_term(
     term_id: str,
     payload: VocabularyUpdateRequest,
@@ -1324,7 +1309,7 @@ async def update_user_vocabulary_term(
     return VocabularyItemResponse(**updated)
 
 
-@router.delete("/vocabulary/{term_id}")
+@private_router.delete("/vocabulary/{term_id}")
 async def delete_user_vocabulary_term(
     term_id: str,
     current_user: dict = Depends(require_current_user),  # noqa: B008
@@ -1336,7 +1321,7 @@ async def delete_user_vocabulary_term(
     return {"status": "ok", "term_id": term_id}
 
 
-@router.get("/jobs/{job_id}/summary", response_model=SummaryVariantResponse)
+@private_router.get("/jobs/{job_id}/summary", response_model=SummaryVariantResponse)
 async def get_job_summary_variant(
     job_id: str,
     length: SummaryLength = "tldr",
@@ -1344,11 +1329,7 @@ async def get_job_summary_variant(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ) -> SummaryVariantResponse:
     """Return a cached or generated (`tldr | bullets | detailed`) summary with optional translation."""
-    job = await get_job(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Job not found.")
-    if job.get("user_id") != current_user.get("user_id"):
-        raise HTTPException(status_code=403, detail="Forbidden: You do not own this recording.")
+    job = await require_job_owner(job_id, current_user)
     if job.get("status") != "done":
         raise HTTPException(status_code=409, detail="Recording is not yet finished processing.")
 
@@ -1363,18 +1344,14 @@ async def get_job_summary_variant(
     return SummaryVariantResponse(**variant, cached=False)
 
 
-@router.post("/jobs/{job_id}/clips")
+@private_router.post("/jobs/{job_id}/clips")
 async def export_job_clip(
     job_id: str,
     payload: ClipRequest,
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ):
     """Extract a bounded audio/video clip (`[start, end]`, max 10 min) for an owned recording."""
-    job = await get_job(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Job not found.")
-    if job.get("user_id") != current_user.get("user_id"):
-        raise HTTPException(status_code=403, detail="Forbidden: You do not own this recording.")
+    job = await require_job_owner(job_id, current_user)
     if job.get("status") != "done":
         raise HTTPException(status_code=409, detail="Recording is not finished processing yet.")
 
@@ -1406,7 +1383,7 @@ async def export_job_clip(
     )
 
 
-@router.post("/playlists", response_model=PlaylistResponse, status_code=status.HTTP_201_CREATED)
+@private_router.post("/playlists", response_model=PlaylistResponse, status_code=status.HTTP_201_CREATED)
 async def build_topic_playlist(
     payload: CreatePlaylistRequest,
     current_user: dict = Depends(require_current_user),  # noqa: B008
@@ -1473,7 +1450,7 @@ async def build_topic_playlist(
     return PlaylistResponse(**created)
 
 
-@router.get("/playlists", response_model=PlaylistListResponse)
+@private_router.get("/playlists", response_model=PlaylistListResponse)
 async def get_user_playlists(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ) -> PlaylistListResponse:
@@ -1482,7 +1459,7 @@ async def get_user_playlists(
     return PlaylistListResponse(playlists=[PlaylistResponse(**p) for p in items])
 
 
-@router.get("/playlists/{playlist_id}", response_model=PlaylistResponse)
+@private_router.get("/playlists/{playlist_id}", response_model=PlaylistResponse)
 async def get_user_playlist_detail(
     playlist_id: str,
     current_user: dict = Depends(require_current_user),  # noqa: B008
@@ -1494,7 +1471,7 @@ async def get_user_playlist_detail(
     return PlaylistResponse(**item)
 
 
-@router.delete("/playlists/{playlist_id}")
+@private_router.delete("/playlists/{playlist_id}")
 async def remove_user_playlist(
     playlist_id: str,
     current_user: dict = Depends(require_current_user),  # noqa: B008
@@ -1506,7 +1483,7 @@ async def remove_user_playlist(
     return {"status": "ok", "playlist_id": playlist_id}
 
 
-@router.post("/compare", response_model=CompareResponse)
+@private_router.post("/compare", response_model=CompareResponse)
 async def compare_two_recordings(
     payload: CompareRequest,
     current_user: dict = Depends(require_current_user),  # noqa: B008
@@ -1517,14 +1494,8 @@ async def compare_two_recordings(
     if not id_a or not id_b or id_a == id_b:
         raise HTTPException(status_code=422, detail="Provide two distinct recording IDs to compare.")
 
-    job_a = await get_job(id_a)
-    job_b = await get_job(id_b)
-    if job_a is None or job_b is None:
-        raise HTTPException(status_code=404, detail="One or both recordings were not found.")
-
-    uid = current_user.get("user_id")
-    if job_a.get("user_id") != uid or job_b.get("user_id") != uid:
-        raise HTTPException(status_code=403, detail="Forbidden: You can only compare recordings you own.")
+    job_a = await require_job_owner(id_a, current_user)
+    job_b = await require_job_owner(id_b, current_user)
 
     if job_a.get("status") != "done" or job_b.get("status") != "done":
         raise HTTPException(status_code=409, detail="Both recordings must finish processing before comparison.")
@@ -1534,7 +1505,7 @@ async def compare_two_recordings(
 
 # ── Phase 9: API Keys, Webhooks, RSS Subscriptions & Integrations ─────────────
 
-@router.get("/api-keys", response_model=ApiKeyListResponse)
+@private_router.get("/api-keys", response_model=ApiKeyListResponse)
 async def list_user_api_keys(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ) -> ApiKeyListResponse:
@@ -1543,10 +1514,10 @@ async def list_user_api_keys(
     return ApiKeyListResponse(api_keys=[ApiKeyItem(**k) for k in items])
 
 
-@router.post("/api-keys", response_model=ApiKeyCreatedResponse, status_code=status.HTTP_201_CREATED)
+@private_router.post("/api-keys", response_model=ApiKeyCreatedResponse, status_code=status.HTTP_201_CREATED)
 async def create_user_api_key(
     payload: ApiKeyCreateRequest,
-    current_user: dict = Depends(require_current_user),  # noqa: B008
+    current_user: dict = Depends(require_non_demo_user),  # noqa: B008
 ) -> ApiKeyCreatedResponse:
     """Generate a hashed API key (`read`/`write` scopes); raw token is shown once."""
     clean_name = payload.name.strip()
@@ -1561,10 +1532,10 @@ async def create_user_api_key(
     return ApiKeyCreatedResponse(api_key=ApiKeyItem(**record), raw_key=raw_key)
 
 
-@router.delete("/api-keys/{key_id}")
+@private_router.delete("/api-keys/{key_id}")
 async def revoke_user_api_key(
     key_id: str,
-    current_user: dict = Depends(require_current_user),  # noqa: B008
+    current_user: dict = Depends(require_non_demo_user),  # noqa: B008
 ):
     """Revoke an owned API key immediately."""
     ok = await revoke_api_key(current_user["user_id"], key_id)
@@ -1573,7 +1544,7 @@ async def revoke_user_api_key(
     return {"status": "revoked", "key_id": key_id}
 
 
-@router.get("/webhooks", response_model=WebhookListResponse)
+@private_router.get("/webhooks", response_model=WebhookListResponse)
 async def list_user_webhooks(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ) -> WebhookListResponse:
@@ -1582,10 +1553,10 @@ async def list_user_webhooks(
     return WebhookListResponse(webhooks=[WebhookItem(**w) for w in items])
 
 
-@router.post("/webhooks", response_model=WebhookCreatedResponse, status_code=status.HTTP_201_CREATED)
+@private_router.post("/webhooks", response_model=WebhookCreatedResponse, status_code=status.HTTP_201_CREATED)
 async def register_user_webhook(
     payload: WebhookCreateRequest,
-    current_user: dict = Depends(require_current_user),  # noqa: B008
+    current_user: dict = Depends(require_non_demo_user),  # noqa: B008
 ) -> WebhookCreatedResponse:
     """Register an SSRF-validated webhook target for `job.completed` / `job.failed`."""
     validate_safe_remote_url(payload.url)
@@ -1598,10 +1569,10 @@ async def register_user_webhook(
     return WebhookCreatedResponse(webhook=WebhookItem(**record), signing_secret=secret_once)
 
 
-@router.delete("/webhooks/{webhook_id}")
+@private_router.delete("/webhooks/{webhook_id}")
 async def remove_user_webhook(
     webhook_id: str,
-    current_user: dict = Depends(require_current_user),  # noqa: B008
+    current_user: dict = Depends(require_non_demo_user),  # noqa: B008
 ):
     """Delete an owned webhook subscription."""
     ok = await delete_webhook(current_user["user_id"], webhook_id)
@@ -1610,33 +1581,30 @@ async def remove_user_webhook(
     return {"status": "deleted", "webhook_id": webhook_id}
 
 
-@router.get("/webhooks/{webhook_id}/deliveries", response_model=WebhookDeliveriesResponse)
+@private_router.get("/webhooks/{webhook_id}/deliveries", response_model=WebhookDeliveriesResponse)
 async def get_webhook_deliveries(
     webhook_id: str,
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ) -> WebhookDeliveriesResponse:
     """List delivery log attempts for an owned webhook."""
-    hook = await get_webhook(webhook_id)
-    if hook is None:
-        raise HTTPException(status_code=404, detail="Webhook not found.")
-    if hook.get("user_id") != current_user.get("user_id"):
-        raise HTTPException(status_code=403, detail="Forbidden: You do not own this webhook.")
+    hook = get_owned_resource_or_404(await get_webhook(webhook_id), current_user, label="Webhook")
+    _ = hook
     items = await list_webhook_deliveries(current_user["user_id"], webhook_id)
     return WebhookDeliveriesResponse(deliveries=[WebhookDeliveryItem(**d) for d in items])
 
 
-@router.post("/webhooks/{webhook_id}/test", response_model=WebhookDeliveryItem)
+@private_router.post("/webhooks/{webhook_id}/test", response_model=WebhookDeliveryItem)
 async def send_test_webhook_event(
     webhook_id: str,
-    current_user: dict = Depends(require_current_user),  # noqa: B008
+    current_user: dict = Depends(require_non_demo_user),  # noqa: B008
 ) -> WebhookDeliveryItem:
     """Send a signed HMAC-SHA256 test webhook event immediately and record the delivery log."""
     check_rate_limit(f"webhook_test:{current_user['user_id']}", settings.LENS_RATE_LIMIT_PER_MIN)
-    hook = await get_webhook(webhook_id, include_secret=True)
-    if hook is None:
-        raise HTTPException(status_code=404, detail="Webhook not found.")
-    if hook.get("user_id") != current_user.get("user_id"):
-        raise HTTPException(status_code=403, detail="Forbidden: You do not own this webhook.")
+    hook = get_owned_resource_or_404(
+        await get_webhook(webhook_id, include_secret=True),
+        current_user,
+        label="Webhook",
+    )
 
     res = await deliver_single_webhook(
         hook,
@@ -1667,7 +1635,7 @@ async def send_test_webhook_event(
     )
 
 
-@router.get("/subscriptions", response_model=SubscriptionListResponse)
+@private_router.get("/subscriptions", response_model=SubscriptionListResponse)
 async def get_rss_subscriptions(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ) -> SubscriptionListResponse:
@@ -1679,10 +1647,10 @@ async def get_rss_subscriptions(
     )
 
 
-@router.post("/subscriptions", response_model=SubscriptionItem, status_code=status.HTTP_201_CREATED)
+@private_router.post("/subscriptions", response_model=SubscriptionItem, status_code=status.HTTP_201_CREATED)
 async def add_rss_subscription(
     payload: SubscriptionCreateRequest,
-    current_user: dict = Depends(require_current_user),  # noqa: B008
+    current_user: dict = Depends(require_non_demo_user),  # noqa: B008
 ) -> SubscriptionItem:
     """Subscribe to an SSRF-validated podcast RSS feed with per-user feed caps."""
     uid = current_user["user_id"]
@@ -1703,10 +1671,10 @@ async def add_rss_subscription(
     return SubscriptionItem(**item)
 
 
-@router.delete("/subscriptions/{sub_id}")
+@private_router.delete("/subscriptions/{sub_id}")
 async def remove_rss_subscription(
     sub_id: str,
-    current_user: dict = Depends(require_current_user),  # noqa: B008
+    current_user: dict = Depends(require_non_demo_user),  # noqa: B008
 ):
     """Unsubscribe from an owned podcast RSS feed."""
     ok = await delete_subscription(current_user["user_id"], sub_id)
@@ -1715,23 +1683,19 @@ async def remove_rss_subscription(
     return {"status": "deleted", "sub_id": sub_id}
 
 
-@router.post("/subscriptions/{sub_id}/check", response_model=SubscriptionCheckResponse)
+@private_router.post("/subscriptions/{sub_id}/check", response_model=SubscriptionCheckResponse)
 async def check_rss_subscription_now(
     sub_id: str,
-    current_user: dict = Depends(require_current_user),  # noqa: B008
+    current_user: dict = Depends(require_non_demo_user),  # noqa: B008
 ) -> SubscriptionCheckResponse:
     """Poll an owned podcast RSS subscription immediately ("Check now")."""
     check_rate_limit(f"rss_check:{current_user['user_id']}", settings.LENS_RATE_LIMIT_PER_MIN)
-    sub = await get_subscription_raw(sub_id)
-    if sub is None:
-        raise HTTPException(status_code=404, detail="Subscription not found.")
-    if sub.get("user_id") != current_user.get("user_id"):
-        raise HTTPException(status_code=403, detail="Forbidden: You do not own this subscription.")
+    get_owned_resource_or_404(await get_subscription_raw(sub_id), current_user, label="Subscription")
     res = await check_rss_subscription(sub_id, enqueue_jobs=True)
     return SubscriptionCheckResponse(**res)
 
 
-@router.get("/integrations", response_model=IntegrationSettingsResponse)
+@private_router.get("/integrations", response_model=IntegrationSettingsResponse)
 async def get_integrations_config(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ) -> IntegrationSettingsResponse:
@@ -1740,10 +1704,10 @@ async def get_integrations_config(
     return IntegrationSettingsResponse(**cfg)
 
 
-@router.put("/integrations", response_model=IntegrationSettingsResponse)
+@private_router.put("/integrations", response_model=IntegrationSettingsResponse)
 async def update_integrations_config(
     payload: IntegrationSettingsUpdateRequest,
-    current_user: dict = Depends(require_current_user),  # noqa: B008
+    current_user: dict = Depends(require_non_demo_user),  # noqa: B008
 ) -> IntegrationSettingsResponse:
     """Update user's email/Slack/Notion preferences and write-only encrypted secrets."""
     if payload.slack_webhook_url and payload.slack_webhook_url.strip():
@@ -1757,10 +1721,10 @@ async def update_integrations_config(
     return IntegrationSettingsResponse(**updated)
 
 
-@router.post("/integrations/test/{provider}", response_model=IntegrationActionResponse)
+@private_router.post("/integrations/test/{provider}", response_model=IntegrationActionResponse)
 async def test_integration_provider(
     provider: str,
-    current_user: dict = Depends(require_current_user),  # noqa: B008
+    current_user: dict = Depends(require_non_demo_user),  # noqa: B008
 ) -> IntegrationActionResponse:
     """Send a test notification/export to `email`, `slack`, or `notion`."""
     check_rate_limit(f"integration_test:{current_user['user_id']}", settings.LENS_RATE_LIMIT_PER_MIN)
@@ -1795,11 +1759,11 @@ async def test_integration_provider(
     return IntegrationActionResponse(**res, detail="Test Notion page created")
 
 
-@router.post("/jobs/{job_id}/integrations/{provider}", response_model=IntegrationActionResponse)
+@private_router.post("/jobs/{job_id}/integrations/{provider}", response_model=IntegrationActionResponse)
 async def push_job_to_integration(
     job_id: str,
     provider: str,
-    current_user: dict = Depends(require_current_user),  # noqa: B008
+    current_user: dict = Depends(require_non_demo_user),  # noqa: B008
 ) -> IntegrationActionResponse:
     """Export or send a finished recording summary to `email`, `slack`, or `notion`."""
     check_rate_limit(f"integration_push:{current_user['user_id']}", settings.LENS_RATE_LIMIT_PER_MIN)
@@ -1807,11 +1771,7 @@ async def push_job_to_integration(
     if prov not in ("email", "slack", "notion"):
         raise HTTPException(status_code=422, detail="Provider must be 'email', 'slack', or 'notion'.")
 
-    job = await get_job(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Job not found.")
-    if job.get("user_id") != current_user.get("user_id"):
-        raise HTTPException(status_code=403, detail="Forbidden: You do not own this recording.")
+    job = await require_job_owner(job_id, current_user)
     if job.get("status") != "done":
         raise HTTPException(status_code=409, detail="Recording must finish processing before exporting.")
 
@@ -1904,7 +1864,7 @@ async def _finalize_live_wav_job(
     return job_id, duration_s
 
 
-@router.websocket("/ws/live")
+@stream_router.websocket("/ws/live")
 async def live_capture_websocket(websocket: WebSocket):
     """
     Live 16kHz PCM audio streaming endpoint.
@@ -2064,5 +2024,10 @@ async def live_capture_websocket(websocket: WebSocket):
         pass
     finally:
         release_live_session(user_id)
+
+
+router.include_router(public_router)
+router.include_router(stream_router)
+router.include_router(private_router)
 
 

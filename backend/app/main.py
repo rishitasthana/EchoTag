@@ -13,6 +13,8 @@ from app.api.v1.routes import router as v1_router
 from app.core.config import settings
 from app.core.database import close_database, get_database
 from app.core.logging_config import install_log_redaction
+from app.core.security import validate_production_secrets
+from app.models.session import ensure_session_indexes
 from app.models.stream_token import ensure_stream_token_indexes
 
 install_log_redaction()
@@ -37,10 +39,12 @@ async def recover_stuck_jobs() -> int:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # ── Startup ───────────────────────────────────────────────────────────────
+    validate_production_secrets()
     # Trigger a lightweight ping to confirm MongoDB is reachable.
     db = get_database()
     await db.command("ping")
     await ensure_stream_token_indexes()
+    await ensure_session_indexes()
     recovered = await recover_stuck_jobs()
     if recovered:
         print(f"[main] Marked {recovered} interrupted processing job(s) as failed for Retry.")

@@ -178,10 +178,10 @@ def test_webhooks_hmac_ssrf_and_delivery_log(monkeypatch):
         assert listed.status_code == 200
         assert secret not in listed.text
 
-        # Other user gets 403 on deliveries & test
+        # Other user gets 404 (uniform non-enumeration per S2) on deliveries & test
         assert (
             client.get(f"/api/v1/webhooks/{hook_id}/deliveries", headers={"Authorization": f"Bearer {tok_b}"}).status_code
-            == 403
+            == 404
         )
 
         # Capture outbound POST to verify HMAC-SHA256 signature header
@@ -472,10 +472,10 @@ def test_integrations_secrets_never_leaked_and_mocked_dispatch(monkeypatch):
         )
         run_async(update_job_status(job_id, "done"))
 
-        # User B forbidden from exporting User A's job
+        # User B receives 404 when attempting to export User A's job
         assert (
             client.post(f"/api/v1/jobs/{job_id}/integrations/slack", headers={"Authorization": f"Bearer {tok_b}"}).status_code
-            == 403
+            == 404
         )
 
         # Mock outbound HTTP & SMTP

@@ -118,12 +118,12 @@ def test_lens_endpoints_auth_owner_validation_and_generation():
             assert client.get(f"/api/v1/jobs/{job_id}/lens/study").status_code == 401
             assert client.put(f"/api/v1/jobs/{job_id}/lens", json={"lens": "study"}).status_code == 401
 
-            # 2. Wrong user -> 403
-            r403 = client.post(
+            # 2. Wrong user -> 404 (uniform non-enumeration per S2)
+            r404_other = client.post(
                 f"/api/v1/jobs/{job_id}/lens/study/generate",
                 headers={"Authorization": f"Bearer {other_token}"},
             )
-            assert r403.status_code == 403
+            assert r404_other.status_code == 404
 
             # 3. Missing job -> 404
             r404 = client.post(

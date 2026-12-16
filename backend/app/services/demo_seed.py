@@ -54,10 +54,20 @@ def _write_playable_demo_wav(dest_path: Path, duration_s: float = 24.0, sample_r
 
 
 async def ensure_demo_recording(user_id: str) -> dict[str, Any] | None:
-    """Seed one complete pre-processed recording for `user_id` if none exist yet."""
+    """Seed one complete pre-processed recording for `user_id` (and heal missing seeded audio on disk)."""
     db = get_database()
-    existing_count = await db["jobs"].count_documents({"user_id": user_id, "status": "done"})
-    if existing_count > 0:
+    existing_jobs = await (
+        db["jobs"]
+        .find({"user_id": user_id, "status": "done"}, {"_id": 0, "job_id": 1, "original_path": 1})
+        .sort("created_at", -1)
+        .to_list(length=5)
+    )
+    if existing_jobs:
+        for job_row in existing_jobs:
+            rel = job_row.get("original_path") or "original.wav"
+            wav_file = settings.UPLOAD_DIR / job_row["job_id"] / rel
+            if not wav_file.exists():
+                await asyncio.to_thread(_write_playable_demo_wav, wav_file)
         return None
 
     job_id = f"demo-neural-systems-{user_id[:8]}"

@@ -72,9 +72,19 @@ class Settings(BaseSettings):
     STREAM_TOKEN_RATE_LIMIT_PER_MIN: int = 60
 
     # ── Authentication ────────────────────────────────────────────────────────
+    ENVIRONMENT: str = "development"  # development | test | production
     JWT_SECRET: str = "echotag-super-secret-jwt-key-2026-acoustic-intelligence"
     JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days (replaced in Phase 1)
+    JWT_ISSUER: str = "echotag"
+    JWT_AUDIENCE: str = "echotag-api"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    REFRESH_COOKIE_NAME: str = "echotag_refresh"
+    CSRF_COOKIE_NAME: str = "echotag_csrf"
+    LOGIN_LOCKOUT_THRESHOLD: int = 5
+    LOGIN_LOCKOUT_SECONDS: int = 300
+    ENABLE_TOTP: bool = False
+    TOTP_ISSUER: str = "EchoTag"
     STREAM_MEDIA_TOKEN_TTL_SECONDS: int = 300       # 5 min capability token for media Range streaming
     STREAM_WS_TOKEN_TTL_SECONDS: int = 60           # 60s single-use token for Live WebSocket
 
