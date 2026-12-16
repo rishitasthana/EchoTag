@@ -7,20 +7,37 @@ Per project security-by-default rules, each capability and authentication change
 ## Phase 0 — Scoped Stream Capability Tokens (`POST /api/v1/auth/stream-token`)
 
 - **Purpose**: Eliminates transmitting the long-lived main login JWT in URL query strings (`?token=`) across media playback, SSE event streams, exports, chapter thumbnails, and Live WebSocket capture.
-- **Note on Main Session JWT**: The 7-day main login JWT (`ACCESS_TOKEN_EXPIRE_MINUTES = 10080`) is retained temporarily during Phase 0 stabilization and **will be replaced in Phase 1** by short-lived access tokens kept in memory plus rotating refresh tokens stored in `httpOnly` cookies.
+- **Note on Main Session JWT**: Updated in Phase 1 below (replaced 7-day `localStorage` JWT with 15-minute in-memory access JWT + rotating `httpOnly` refresh cookie).
 - **Who can access**:
   - `POST /api/v1/auth/stream-token`: Authenticated users (`Authorization: Bearer` JWT or `X-API-Key`).
-  - `scope="media"` requires recording ownership (`user_id == job["user_id"]`); missing or non-owned jobs return **`404 Not Found`** (prevents job-ID enumeration).
+  - `scope="media"` requires recording ownership (`user_id == job["user_id"]`); missing or non-owned jobs return **`404 Not Found`**.
   - `scope="ws_live"` requires user auth (and `write` scope if called with an `X-API-Key`).
-  - SSE (`/api/v1/jobs/{job_id}/events`), Exports (`/api/v1/export/{job_id}/{format}`), and Thumbnails (`/api/v1/jobs/{job_id}/chapters/{cid}/thumbnail`) require `Authorization: Bearer` headers (via `fetch`), `X-API-Key`, or read-only `?share_token=` where applicable — URL `?token=` and `?stream_token=` are rejected with **`401`**.
-- **What input it accepts**:
-  - `StreamTokenRequest` (Pydantic v2 with `extra="forbid"`): `{ "scope": "media" | "ws_live", "job_id": str | None }` (`job_id` max 128 chars; required for `"media"`, forbidden for `"ws_live"`).
-- **Token storage, lifetime, binding & single-use**:
-  - Format: `st_<secrets.token_urlsafe(32)>` (192+ bits of cryptographic entropy).
-  - Storage: Only `SHA-256(stream_token)` is stored in MongoDB `stream_tokens`, with a MongoDB TTL index (`expireAfterSeconds=0`) on `expires_at`.
-  - `"ws_live"`: `STREAM_WS_TOKEN_TTL_SECONDS=60`, strictly **single-use** consumed atomically via MongoDB `find_one_and_update`.
-  - `"media"`: `STREAM_MEDIA_TOKEN_TTL_SECONDS=300`, bound strictly to `(user_id, job_id, scope="media")`, multi-use during TTL solely to support HTML5 HTTP `206` byte-range seeks without exposing the main JWT; frontend `useStreamMediaSrc` proactively refreshes at 75% of TTL and re-mints + restores `currentTime` on media error.
-- **Abuse cases & mitigations**:
-  - *Main JWT leakage in proxy/access logs, `Referer` headers, or browser history*: Main JWTs passed via `?token=` are rejected (`401` / WS `4401`) on `/media`, `/audio`, `/events`, `/export`, `/thumbnail`, `/shared/{token}/audio`, `/ws/live`, and `/api/v1/ws/live`. Uvicorn logging filter (`QueryStringRedactionFilter`) and Nginx `redacted` log format scrub/omit query params, and responses include `Referrer-Policy: no-referrer` + `Cache-Control: no-store`.
-  - *Cross-user minting / IDOR*: Mint endpoint returns `404` on non-owned `job_id`, and `validate_stream_token` enforces exact `job_id` + `scope` match.
-  - *Token flooding*: Per-user rate limit (`STREAM_TOKEN_RATE_LIMIT_PER_MIN`, default `60/min`) returning `429` with `Retry-After`.
+- **Storage, Lifetime & Controls**: `st_` prefix, >=192 bits entropy, stored SHA-256 hashed in MongoDB `stream_tokens` with TTL index; `ws_live` (`60s`) atomically single-use via `find_one_and_update`; `media` (`300s`) job-scoped for multi-range playback with frontend proactive/error refresh; URL `?token=` rejected `401`/`4401`; uvicorn + nginx query redaction and `Referrer-Policy: no-referrer`.
+
+---
+
+## Phase 1 — Authentication Hardening, Access Control, Headers, Uploads & Container Hardening
+
+### 1. Short-Lived Access JWT, Rotating Refresh Cookies, CSRF, Lockout & Optional TOTP
+- **Who can access**: Public `/api/v1/auth/{signup,login,demo,refresh}`; authenticated users on `/auth/{me,logout,logout-all,sessions,totp/*}`.
+- **Accepted inputs**: Pydantic v2 `extra="forbid"` (`SignUpRequest`, `LoginRequest`, `TotpVerifyRequest`, `TotpDisableRequest`); min password length 12 + common-password blocklist.
+- **Abuse cases & limits**:
+  - Access JWTs expire in **15 minutes** (`ACCESS_TOKEN_EXPIRE_MINUTES=15`), carry `iss`, `aud`, `jti`, `exp`, algorithm pinned to `HS256`, and stay in frontend JS memory (never `localStorage`).
+  - Refresh tokens (`etr_...`, 7-day TTL) live in `httpOnly`, `SameSite=Lax`, `Secure` (production) cookies scoped to `/api/v1/auth`, stored SHA-256 hashed in MongoDB `sessions` (`family_id`, `revoked_at`). Replay of an already-rotated refresh token revokes the entire session family (`401`).
+  - Cookie state-changing endpoints enforce double-submit CSRF (`echotag_csrf` cookie matching `X-CSRF-Token` header).
+  - Login lockout triggers after `LOGIN_LOCKOUT_THRESHOLD` (5) failures for `LOGIN_LOCKOUT_SECONDS` (300s) with generic errors (`"Invalid email or password."`).
+  - Startup refuses to boot when `ENVIRONMENT=production` with default or `<32`-char `JWT_SECRET`.
+  - Optional TOTP 2FA (`ENABLE_TOTP=False`) lazy-imports `pyotp`, encrypts TOTP seed at rest via `encrypt_secret`, and stores single-use SHA-256 recovery codes.
+
+### 2. Default-Deny Router, Uniform `404` Ownership & Demo Account Isolation
+- **Who can access**: Private API router enforces `dependencies=[Depends(require_current_user)]`. Public allowlist is explicit: `/health`, `/api/v1/evaluation`, `/api/v1/jobs` (returns `{"jobs": []}` when anonymous), `/api/v1/auth/*`, `/api/v1/shared/*`.
+- **Controls**: Non-owned jobs, playlists, clips, webhooks, subscriptions, and exports return **`404 Not Found`** (blocking ID enumeration). Demo user (`is_demo=True`) has stricter rate limits and is rejected (`403`) from `/import-url`, `/webhooks*`, `/api-keys*`, `/integrations*`, and `/subscriptions*`.
+
+### 3. Strict CSP, Security Headers & Self-Hosted Fonts
+- **Controls**: `backend/app/main.py` and `frontend/nginx.conf` emit strict `Content-Security-Policy` (`default-src 'self'`, `script-src 'self'`, `style-src 'self'`, `font-src 'self' data:`, zero `'unsafe-inline'`, zero third-party origins, `frame-ancestors 'none'`), `Permissions-Policy: microphone=(self), camera=(), geolocation=()`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `COOP: same-origin`, `CORP: same-site`, `HSTS` (production), and allowlist CORS. Fonts and Material Symbols `.woff2` assets are self-hosted in `frontend/public/fonts/`.
+
+### 4. Upload Validation, Quotas, Archive Limits & FFmpeg Caps
+- **Controls**: Magic-byte container verification before `ffprobe`; UUID-randomized server filenames (`original_<uuid>.<ext>`); per-user quota checks (`MAX_USER_STORAGE_MB`, `MAX_JOBS_PER_USER`); per-job isolated temp directories cleaned in `finally`; FFmpeg execution timeout (`FFMPEG_TIMEOUT_S`) & `-threads` cap; `validate_archive_safety` caps zip entry count and uncompressed bytes; optional ClamAV hook behind `ENABLE_CLAMAV=False`.
+
+### 5. Production Container Hardening (`docker-compose.prod.yml`)
+- **Controls**: Pinned base image digests (`node:20-alpine@sha256:...`, `nginx:1.27-alpine@sha256:...`, `python:3.11-slim@sha256:...`); non-root `echotag` / `nginx` runtime users; `read_only: true` root filesystem with scoped `tmpfs`; `cap_drop: [ALL]`, `no-new-privileges:true`, CPU/memory/`pids_limit`; separated `frontend`/`backend`/`data` Docker networks; MongoDB/Redis authentication enabled with zero host-published database ports.
