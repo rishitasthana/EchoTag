@@ -10,6 +10,10 @@ export default function TabsLayout() {
         <NativeTabs.Trigger.Icon sf="waveform" md="graphic_eq" />
         <NativeTabs.Trigger.Label>Library</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="search">
+        <NativeTabs.Trigger.Icon sf="magnifyingglass" md="search" />
+        <NativeTabs.Trigger.Label>Search</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
       <NativeTabs.Trigger name="record">
         <NativeTabs.Trigger.Icon sf="mic" md="mic" />
         <NativeTabs.Trigger.Label>Record</NativeTabs.Trigger.Label>
