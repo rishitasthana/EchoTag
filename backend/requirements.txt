@@ -16,7 +16,7 @@ python-dotenv>=1.0.0
 celery[redis]>=5.4.0
 
 # ── ASR / Transcription ────────────────────────────────────────────────────────
-faster-whisper>=1.0.0
+faster-whisper>=1.2.1
 
 # ── NLP / Embeddings ───────────────────────────────────────────────────────────
 sentence-transformers>=3.0.0
