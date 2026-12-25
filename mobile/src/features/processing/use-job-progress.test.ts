@@ -15,7 +15,7 @@ const credentials = { baseUrl: 'http://server', apiKey: 'etk_test' };
 const status = (value: string, error: string | null = null) => ({ job_id: 'j1', status: value, error });
 const failedDetails = {
   job_id: 'j1', filename: 'talk.mp3', title: null, duration: null,
-  status: 'failed', error: 'boom', failed_stage: 'transcription', chapters: [],
+  status: 'failed', error: 'boom', failed_stage: 'transcription', transcript: [], chapters: [],
 };
 
 let changeAppState: (state: AppStateStatus) => void = () => {};
@@ -98,4 +98,16 @@ test('a refused retry shows why and leaves the job failed', async () => {
   await wait(0);
   await act(() => result.current.retry());
   expect(result.current).toMatchObject({ retryError: 'read-only key', isRetrying: false, job: { status: 'failed' } });
+});
+
+test('a finished job whose transcript fails to load can be loaded again', async () => {
+  const done = { ...failedDetails, status: 'done', error: null, failed_stage: null };
+  jest.mocked(getJobStatus).mockResolvedValue(status('done'));
+  jest.mocked(getJobDetails).mockRejectedValueOnce(new ApiError('timeout', 'slow')).mockResolvedValue(done);
+  const { result } = await renderHook(() => useJobProgress(credentials, 'j1'));
+  await wait(0);
+  expect(result.current).toMatchObject({ details: null, detailsError: 'slow' });
+  await act(async () => result.current.checkNow());
+  await wait(0);
+  expect(result.current).toMatchObject({ details: done, detailsError: null });
 });

@@ -3,7 +3,7 @@ import { failureTitle, statusLabel } from '@/features/processing/job-stages';
 import { formatDuration, parseServerDate } from './format';
 
 test('formats durations', () => {
-  expect([0, 59.6, 75, 3675].map(formatDuration)).toEqual(['0:00', '1:00', '1:15', '1:01:15']);
+  expect([0, 59.6, 75, 3675].map(formatDuration)).toEqual(['0:00', '0:59', '1:15', '1:01:15']);
 });
 
 test('reads server times without a zone as UTC', () => {

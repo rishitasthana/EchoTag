@@ -5,9 +5,9 @@ export function formatFileSize(bytes: number): string {
   return `${(kb / 1024).toFixed(1)} MB`;
 }
 
-/** 75 → "1:15", 3675 → "1:01:15". */
+/** 75 → "1:15", 3675 → "1:01:15". Rounds down like a clock, so a time never shows before it's reached. */
 export function formatDuration(seconds: number): string {
-  const total = Math.max(0, Math.round(seconds));
+  const total = Math.max(0, Math.floor(seconds));
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const rest = String(total % 60).padStart(2, '0');

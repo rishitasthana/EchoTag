@@ -8,10 +8,10 @@ import { ErrorMessage } from '@/components/error-message';
 import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
 import { useConnection } from '@/features/connection/connection-context';
+import { Player } from '@/features/player/player';
 import { failureTitle, isFinished, stageIndex, statusLabel } from '@/features/processing/job-stages';
 import { StageList } from '@/features/processing/stage-list';
 import { useJobProgress } from '@/features/processing/use-job-progress';
-import { formatDuration } from '@/lib/format';
 import { useTheme } from '@/theme';
 
 export default function JobRoute() {
@@ -29,8 +29,12 @@ interface JobScreenProps {
 
 function JobScreen({ credentials, jobId, name }: JobScreenProps) {
   const { colors } = useTheme();
-  const { job, problem, details, isRetrying, retryError, retry, checkNow } = useJobProgress(credentials, jobId);
+  const { job, problem, details, detailsError, isRetrying, retryError, retry, checkNow } = useJobProgress(credentials, jobId);
   const heading = details?.title || name || details?.filename || 'Recording';
+
+  if (job?.status === 'done' && details) {
+    return <Player credentials={credentials} jobId={jobId} title={heading} details={details} />;
+  }
 
   return (
     <Screen edges={['bottom']}>
@@ -57,7 +61,14 @@ function JobScreen({ credentials, jobId, name }: JobScreenProps) {
           <Text variant="heading" color="secondary" accessibilityLiveRegion="polite">
             Ready
           </Text>
-          {details ? <Text color="textMuted">{summaryLine(details.duration, details.chapters.length)}</Text> : null}
+          {detailsError ? (
+            <>
+              <ErrorMessage message={detailsError} />
+              <Button label="Load transcript" onPress={checkNow} />
+            </>
+          ) : (
+            <ActivityIndicator accessibilityLabel="Loading transcript" color={colors.primary} />
+          )}
         </Card>
       ) : null}
 
@@ -90,9 +101,4 @@ function JobScreen({ credentials, jobId, name }: JobScreenProps) {
       ) : null}
     </Screen>
   );
-}
-
-function summaryLine(duration: number | null, chapters: number): string {
-  const count = `${chapters} ${chapters === 1 ? 'chapter' : 'chapters'}`;
-  return duration ? `${formatDuration(duration)} · ${count}` : count;
 }

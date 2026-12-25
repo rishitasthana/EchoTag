@@ -25,6 +25,7 @@ export function useJobProgress({ baseUrl, apiKey }: ApiCredentials, jobId: strin
   const [job, setJob] = useState<JobStatus | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [details, setDetails] = useState<JobDetails | null>(null);
+  const [detailsError, setDetailsError] = useState<string | null>(null);
   const [isRetrying, setIsRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
   // Changing this restarts the polling effect, which checks the server straight away.
@@ -45,22 +46,29 @@ export function useJobProgress({ baseUrl, apiKey }: ApiCredentials, jobId: strin
     );
   }, [baseUrl, apiKey, jobId, isWatching, attempt]);
 
-  // The status endpoint has no title, length or failed stage, so read those once the job finishes.
+  // The status endpoint has no title, transcript or failed stage, so read those once the job finishes.
   const finishedStatus = job && isFinished(job.status) ? job.status : null;
+  // Details can briefly belong to an earlier run of the same job.
+  const currentDetails = details?.status === finishedStatus ? details : null;
+  const needsDetails = finishedStatus !== null && currentDetails === null;
   useEffect(() => {
-    if (!finishedStatus || !isWatching) return;
+    if (!needsDetails || !isWatching) return;
     const controller = new AbortController();
     getJobDetails({ baseUrl, apiKey }, jobId, controller.signal)
       .then((loaded) => {
-        if (!controller.signal.aborted) setDetails(loaded);
+        if (controller.signal.aborted) return;
+        setDetails(loaded);
+        setDetailsError(null);
       })
-      // These are extras. The screen already shows the status and error without them.
-      .catch(() => {});
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setDetailsError(errorMessage(error));
+      });
     return () => controller.abort();
-  }, [baseUrl, apiKey, jobId, finishedStatus, isWatching]);
+  }, [baseUrl, apiKey, jobId, needsDetails, isWatching, attempt]);
 
   function checkNow() {
     setProblem(null);
+    setDetailsError(null);
     setAttempt((current) => current + 1);
   }
 
@@ -83,8 +91,8 @@ export function useJobProgress({ baseUrl, apiKey }: ApiCredentials, jobId: strin
   return {
     job,
     problem,
-    // Details can briefly belong to an earlier run of the same job.
-    details: details?.status === job?.status ? details : null,
+    details: currentDetails,
+    detailsError,
     isRetrying,
     retryError,
     retry,

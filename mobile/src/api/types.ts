@@ -18,6 +18,20 @@ export interface JobStatus {
   error: string | null;
 }
 
+/** One sentence. Times are in seconds. The backend keeps no timing for single words. */
+export interface TranscriptSegment {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface Chapter {
+  start: number;
+  end: number;
+  title: string;
+  summary: string;
+}
+
 export interface JobDetails {
   job_id: string;
   filename: string;
@@ -26,7 +40,8 @@ export interface JobDetails {
   status: string;
   error: string | null;
   failed_stage: string | null;
-  chapters: unknown[];
+  transcript: TranscriptSegment[];
+  chapters: Chapter[];
 }
 
 export interface JobSummary {
@@ -77,6 +92,18 @@ export function isJobStatus(value: unknown): value is JobStatus {
   );
 }
 
+function hasTimes(value: Record<string, unknown>): boolean {
+  return typeof value.start === 'number' && typeof value.end === 'number';
+}
+
+function isTranscriptSegment(value: unknown): value is TranscriptSegment {
+  return isRecord(value) && hasTimes(value) && typeof value.text === 'string';
+}
+
+function isChapter(value: unknown): value is Chapter {
+  return isRecord(value) && hasTimes(value) && typeof value.title === 'string' && typeof value.summary === 'string';
+}
+
 export function isJobDetails(value: unknown): value is JobDetails {
   return (
     isRecord(value) &&
@@ -87,7 +114,10 @@ export function isJobDetails(value: unknown): value is JobDetails {
     typeof value.status === 'string' &&
     isNullable(value.error, 'string') &&
     isNullable(value.failed_stage, 'string') &&
-    Array.isArray(value.chapters)
+    Array.isArray(value.transcript) &&
+    value.transcript.every(isTranscriptSegment) &&
+    Array.isArray(value.chapters) &&
+    value.chapters.every(isChapter)
   );
 }
 

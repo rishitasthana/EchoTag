@@ -1,4 +1,4 @@
-import { getMe, request, type ApiCredentials } from './client';
+import { authHeaders, endpoint, getMe, request, type ApiCredentials } from './client';
 import {
   isJobDetails,
   isJobList,
@@ -28,6 +28,11 @@ export function getJobDetails(credentials: ApiCredentials, jobId: string, signal
 
 export function retryJob(credentials: ApiCredentials, jobId: string, signal?: AbortSignal): Promise<RetryResponse> {
   return request(credentials, `${jobPath('/jobs', jobId)}/retry`, { method: 'POST', isValid: isRetryResponse, signal });
+}
+
+/** The original recording, for the audio player. The server supports Range requests, so seeking works. */
+export function mediaSource({ baseUrl, apiKey }: ApiCredentials, jobId: string) {
+  return { uri: endpoint(baseUrl, jobPath('/media', jobId)), headers: authHeaders(apiKey) };
 }
 
 /** Newest first. */
