@@ -2,6 +2,7 @@
   "expo": {
     "name": "EchoTag",
     "slug": "echotag",
+    "owner": "mrrishit",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -52,6 +53,11 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "1affe763-3f90-4225-92bd-10b3572aaf8e"
+      }
     }
   }
 }
