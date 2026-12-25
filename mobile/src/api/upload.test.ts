@@ -1,5 +1,7 @@
 import { File } from 'expo-file-system';
 
+import { DEFAULT_OPTIONS, toServerOptions } from '@/features/upload/options';
+
 import { uploadRecording } from './upload';
 
 const mockUpload = jest.fn();
@@ -10,7 +12,7 @@ jest.mock('expo-file-system', () => ({
 
 const credentials = { baseUrl: 'http://10.0.0.2:8000', apiKey: 'etk_test' };
 const send = (onProgress = jest.fn(), signal = new AbortController().signal) =>
-  uploadRecording(credentials, 'file:///a.m4a', { onProgress, signal });
+  uploadRecording(credentials, 'file:///a.m4a', { options: toServerOptions(DEFAULT_OPTIONS), onProgress, signal });
 
 beforeEach(() => mockUpload.mockReset());
 
@@ -28,6 +30,7 @@ test('sends the file to the upload endpoint with the key, and reports progress',
     'http://10.0.0.2:8000/api/v1/upload',
     expect.objectContaining({ fieldName: 'file', headers: { 'X-API-Key': 'etk_test' } }),
   );
+  expect(JSON.parse(mockUpload.mock.calls[0][1].parameters.options)).toMatchObject({ whisper_model: 'small' });
   expect(onProgress.mock.calls).toEqual([[0.5]]);
 });
 

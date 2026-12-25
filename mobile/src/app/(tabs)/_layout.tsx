@@ -22,6 +22,10 @@ export default function TabsLayout() {
         <NativeTabs.Trigger.Icon sf="square.and.arrow.up" md="upload" />
         <NativeTabs.Trigger.Label>Upload</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="more">
+        <NativeTabs.Trigger.Icon sf="ellipsis.circle" md="more_horiz" />
+        <NativeTabs.Trigger.Label>More</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
     </NativeTabs>
   );
 }

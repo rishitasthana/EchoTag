@@ -1,11 +1,8 @@
-import { useCallback } from 'react';
-
 import type { ApiCredentials } from '@/api/client';
 import { listJobs } from '@/api/jobs';
-import { useResource } from '@/hooks/use-resource';
+import { useApi } from '@/hooks/use-api';
 
-export function useLibrary({ baseUrl, apiKey }: ApiCredentials) {
-  const load = useCallback((signal: AbortSignal) => listJobs({ baseUrl, apiKey }, signal), [baseUrl, apiKey]);
-  const { data: jobs, setData: setJobs, ...rest } = useResource(load);
+export function useLibrary(credentials: ApiCredentials) {
+  const { data: jobs, setData: setJobs, ...rest } = useApi(credentials, listJobs);
   return { jobs, setJobs, ...rest };
 }

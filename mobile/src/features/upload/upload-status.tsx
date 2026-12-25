@@ -13,7 +13,7 @@ interface UploadStatusProps {
   resetLabel: string;
 }
 
-/** The part of an upload that looks the same for a picked file and a recording: sending, then done. */
+/** The part of an upload that comes after recording: sending, then done. */
 export function UploadStatus({ state, onCancel, onReset, resetLabel }: UploadStatusProps) {
   const router = useRouter();
 
@@ -48,7 +48,7 @@ export function UploadStatus({ state, onCancel, onReset, resetLabel }: UploadSta
   return null;
 }
 
-function uploadCaption(progress: number): string {
+export function uploadCaption(progress: number): string {
   if (progress === 0) return 'Contacting the server…';
   if (progress >= 1) return 'Sent. The server is checking the file…';
   return `${Math.floor(progress * 100)}% sent. Keep the app open.`;

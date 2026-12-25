@@ -17,7 +17,7 @@ jest.mock('@/features/player/use-player', () => ({ usePlayer: () => ({}) }));
 jest.mock('@/features/player/controls', () => ({ Controls: () => null }));
 
 const file = { uri: 'file:///r.m4a', name: 'Recording 2026-12-26 09.05.m4a', size: 1_000 };
-const upload = { select: jest.fn(), pick: jest.fn(), start: jest.fn(), cancel: jest.fn(), reset: jest.fn() };
+const upload = { select: jest.fn(), start: jest.fn(), cancel: jest.fn(), reset: jest.fn() };
 const recorder: ReturnType<typeof useRecorder> = {
   phase: 'idle',
   notice: null,
@@ -61,7 +61,7 @@ test('uploads a finished recording, and asks before discarding it', async () => 
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   await show({ step: 'ready', file, error: null });
   await press('Upload');
-  expect(upload.start).toHaveBeenCalledWith(file);
+  expect(upload.start).toHaveBeenCalledWith(file, expect.objectContaining({ task: 'transcribe' }));
 
   await press('Discard');
   expect(upload.reset).not.toHaveBeenCalled();

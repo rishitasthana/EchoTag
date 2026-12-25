@@ -1,4 +1,3 @@
-import * as DocumentPicker from 'expo-document-picker';
 import { useEffect, useRef, useState } from 'react';
 
 import { getMe, type ApiCredentials } from '@/api/client';
@@ -7,7 +6,8 @@ import type { UploadResponse } from '@/api/types';
 import { uploadRecording } from '@/api/upload';
 
 import { validateAudioFile, type AudioFile } from './audio-file';
-import { clearStagedFiles, findStagedFile, stageFile, type StagingArea } from './file-staging';
+import { clearStagedFiles, findStagedFile, stageFile } from './file-staging';
+import type { ServerOptions } from './options';
 
 export type UploadState =
   | { step: 'idle'; error: string | null }
@@ -17,46 +17,35 @@ export type UploadState =
 
 const IDLE: UploadState = { step: 'idle', error: null };
 
-function initialState(area: StagingArea): UploadState {
-  if (area !== 'recording') return IDLE;
+function initialState(): UploadState {
   try {
-    const file = findStagedFile(area);
+    const file = findStagedFile('recording');
     return file ? { step: 'ready', file, error: null } : IDLE;
   } catch {
     return IDLE;
   }
 }
 
-export function useUpload(credentials: ApiCredentials, area: StagingArea = 'picked') {
-  const [state, setState] = useState<UploadState>(() => initialState(area));
+/** Uploads what was just recorded. It stays on the phone until the server has it, even if the app is closed. */
+export function useUpload(credentials: ApiCredentials) {
+  const [state, setState] = useState<UploadState>(initialState);
   const controllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
 
   /** Takes over the file at `uri` and gets it ready to upload under `name`. */
   async function select(uri: string, name: string) {
-    const file = await stageFile(uri, name, area);
+    const file = await stageFile(uri, name, 'recording');
     const problem = validateAudioFile(file);
     if (problem) {
-      clearStagedFiles(area);
+      clearStagedFiles('recording');
       setState({ step: 'idle', error: problem });
     } else {
       setState({ step: 'ready', file, error: null });
     }
   }
 
-  async function pick() {
-    try {
-      const picked = await DocumentPicker.getDocumentAsync({ type: ['audio/*', 'application/ogg'] });
-      if (picked.canceled) return;
-      const [asset] = picked.assets;
-      await select(asset.uri, asset.name);
-    } catch {
-      setState({ step: 'idle', error: "That file couldn't be opened. Try another one." });
-    }
-  }
-
-  async function start(file: AudioFile) {
+  async function start(file: AudioFile, options: ServerOptions) {
     const controller = new AbortController();
     controllerRef.current = controller;
     const { signal } = controller;
@@ -65,12 +54,13 @@ export function useUpload(credentials: ApiCredentials, area: StagingArea = 'pick
       // FastAPI only checks the key after receiving the whole body, so check it before sending.
       await getMe(credentials, signal);
       const result = await uploadRecording(credentials, file.uri, {
+        options,
         signal,
         onProgress: (progress) => {
           if (!signal.aborted) setState({ step: 'uploading', file, progress });
         },
       });
-      clearStagedFiles(area);
+      clearStagedFiles('recording');
       setState({ step: 'done', file, result });
     } catch (error) {
       const cancelled = error instanceof ApiError && error.kind === 'cancelled';
@@ -83,9 +73,9 @@ export function useUpload(credentials: ApiCredentials, area: StagingArea = 'pick
   }
 
   function reset() {
-    clearStagedFiles(area);
+    clearStagedFiles('recording');
     setState(IDLE);
   }
 
-  return { state, select, pick, start, cancel, reset };
+  return { state, select, start, cancel, reset };
 }

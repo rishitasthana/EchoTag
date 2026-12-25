@@ -43,24 +43,34 @@ function RootNavigator() {
     // Native headers and tab bars take their light or dark look from this theme, not from the system setting.
     <ThemeProvider value={navigationTheme(isDark)}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
+      <Stack
+        screenOptions={{
+          contentStyle: { backgroundColor: colors.background },
+          headerBackTitle: 'Back',
+          headerStyle: { backgroundColor: colors.background },
+          headerTintColor: colors.text,
+          headerTitleStyle: { fontFamily: fonts.heading },
+          headerShadowVisible: false,
+        }}
+      >
         <Stack.Protected guard={credentials !== null}>
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen
-            name="job/[id]"
-            options={{
-              headerShown: true,
-              title: 'Recording',
-              headerBackTitle: 'Back',
-              headerStyle: { backgroundColor: colors.background },
-              headerTintColor: colors.text,
-              headerTitleStyle: { fontFamily: fonts.heading },
-              headerShadowVisible: false,
-            }}
-          />
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="job/[id]" options={{ title: 'Recording' }} />
+          <Stack.Screen name="tools/live" options={{ title: 'Live captions' }} />
+          <Stack.Screen name="tools/playlists/index" options={{ title: 'Playlists' }} />
+          <Stack.Screen name="tools/playlists/[id]" options={{ title: 'Playlist' }} />
+          <Stack.Screen name="tools/entities" options={{ title: 'People, places and dates' }} />
+          <Stack.Screen name="tools/compare" options={{ title: 'Compare' }} />
+          <Stack.Screen name="tools/vocabulary" options={{ title: 'Vocabulary' }} />
+          <Stack.Screen name="tools/feeds" options={{ title: 'Podcast feeds' }} />
+          <Stack.Screen name="tools/integrations" options={{ title: 'Integrations' }} />
+          <Stack.Screen name="tools/api-keys" options={{ title: 'API keys' }} />
+          <Stack.Screen name="tools/webhooks" options={{ title: 'Webhooks' }} />
+          <Stack.Screen name="tools/sessions" options={{ title: 'Web sign-ins' }} />
+          <Stack.Screen name="tools/evaluation" options={{ title: 'Accuracy report' }} />
         </Stack.Protected>
         <Stack.Protected guard={credentials === null}>
-          <Stack.Screen name="connect" />
+          <Stack.Screen name="connect" options={{ headerShown: false }} />
         </Stack.Protected>
       </Stack>
     </ThemeProvider>

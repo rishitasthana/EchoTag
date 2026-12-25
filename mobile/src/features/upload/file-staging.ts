@@ -1,3 +1,4 @@
+import { randomUUID } from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 
 import { toSafeFileName, type AudioFile } from './audio-file';
@@ -14,7 +15,7 @@ function stagingRoot(area: StagingArea): Directory {
     : new Directory(Paths.cache, 'pending-uploads');
 }
 
-/** Deletes any file left over from an earlier selection or an interrupted upload. */
+/** Deletes every waiting file in this area. */
 export function clearStagedFiles(area: StagingArea): void {
   const root = stagingRoot(area);
   if (root.exists) root.delete();
@@ -25,12 +26,19 @@ export function clearStagedFiles(area: StagingArea): void {
  * and the native uploader sends whatever the on-disk name is, which the backend uses as the title.
  */
 export async function stageFile(uri: string, name: string, area: StagingArea): Promise<AudioFile> {
-  clearStagedFiles(area);
-  const root = stagingRoot(area);
-  root.create({ intermediates: true });
-  const destination = new File(root, toSafeFileName(name));
+  let folder = stagingRoot(area);
+  if (area === 'recording') clearStagedFiles(area);
+  // Several files can be picked at once, and two of them can have the same name.
+  else folder = new Directory(folder, randomUUID());
+  folder.create({ intermediates: true });
+  const destination = new File(folder, toSafeFileName(name));
   await new File(uri).move(destination);
   return { uri: destination.uri, name, size: destination.size };
+}
+
+export function deleteStagedFile({ uri }: AudioFile): void {
+  const file = new File(uri);
+  if (file.exists) file.delete();
 }
 
 /** A file still waiting to be uploaded, for example because the app was closed first. */

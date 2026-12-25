@@ -1,3 +1,5 @@
+import { useRouter } from 'expo-router';
+import { useState } from 'react';
 import { Alert, Linking, StyleSheet } from 'react-native';
 
 import type { ApiCredentials } from '@/api/client';
@@ -12,6 +14,8 @@ import { usePlayer } from '@/features/player/use-player';
 import { recordingName } from '@/features/recorder/recording';
 import { useRecorder, type RecorderNotice, type RecorderPhase } from '@/features/recorder/use-recorder';
 import type { AudioFile } from '@/features/upload/audio-file';
+import { DEFAULT_OPTIONS, toServerOptions } from '@/features/upload/options';
+import { OptionsCard } from '@/features/upload/options-card';
 import { UploadStatus } from '@/features/upload/upload-status';
 import { useUpload } from '@/features/upload/use-upload';
 import { formatDuration, formatFileSize } from '@/lib/format';
@@ -36,8 +40,10 @@ export default function RecordRoute() {
 }
 
 function RecordScreen({ credentials }: { credentials: ApiCredentials }) {
-  const { state, select, start, cancel, reset } = useUpload(credentials, 'recording');
+  const { state, select, start, cancel, reset } = useUpload(credentials);
   const recorder = useRecorder((uri) => select(uri, recordingName(new Date())));
+  const router = useRouter();
+  const [options, setOptions] = useState(DEFAULT_OPTIONS);
   const { phase, notice, denied } = recorder;
   const isCapturing = phase === 'recording' || phase === 'paused';
 
@@ -110,6 +116,9 @@ function RecordScreen({ credentials }: { credentials: ApiCredentials }) {
             Keep EchoTag open while recording. The screen stays on, but locking the phone or switching apps pauses the
             recording until you come back. Up to 2 hours.
           </Text>
+          {isCapturing ? null : (
+            <Button label="Use live captions instead" variant="secondary" onPress={() => router.push('/tools/live')} />
+          )}
         </>
       ) : (
         <Card>
@@ -122,8 +131,9 @@ function RecordScreen({ credentials }: { credentials: ApiCredentials }) {
           {state.step === 'ready' ? (
             <>
               <Preview file={state.file} />
+              <OptionsCard options={options} onChange={setOptions} />
               <ErrorMessage message={state.error} />
-              <Button label={state.error ? 'Try again' : 'Upload'} onPress={() => void start(state.file)} />
+              <Button label={state.error ? 'Try again' : 'Upload'} onPress={() => void start(state.file, toServerOptions(options))} />
               <Button label="Discard" variant="secondary" onPress={confirmDiscard} />
             </>
           ) : (

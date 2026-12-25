@@ -24,7 +24,7 @@ function splitName(name: string): { stem: string; extension: string } {
 /** Returns a message explaining the problem, or null when the file can be uploaded. */
 export function validateAudioFile({ name, size }: Pick<AudioFile, 'name' | 'size'>): string | null {
   if (!ACCEPTED_EXTENSIONS.includes(splitName(name).extension)) {
-    return `"${name}" isn't a supported format. Use MP3, WAV, M4A, OGG, OPUS, FLAC, AAC or WMA.`;
+    return `"${name}" isn't a supported format. Use an audio file such as MP3, M4A or WAV, or a video such as MP4 or MOV.`;
   }
   if (size <= 0) return `"${name}" is empty or can't be read.`;
   if (size > MAX_UPLOAD_MB * 1024 * 1024) return `"${name}" is larger than the ${MAX_UPLOAD_MB} MB limit.`;
