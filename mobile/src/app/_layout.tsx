@@ -1,4 +1,4 @@
-import { Stack } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
@@ -27,16 +27,28 @@ function RootNavigator() {
   if (isLoading) return null;
 
   return (
-    <>
+    // Native headers and tab bars take their light or dark look from this theme, not from the system setting.
+    <ThemeProvider value={isDark ? DarkTheme : DefaultTheme}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
         <Stack.Protected guard={credentials !== null}>
-          <Stack.Screen name="index" />
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen
+            name="job/[id]"
+            options={{
+              headerShown: true,
+              title: 'Recording',
+              headerBackTitle: 'Back',
+              headerStyle: { backgroundColor: colors.background },
+              headerTintColor: colors.text,
+              headerShadowVisible: false,
+            }}
+          />
         </Stack.Protected>
         <Stack.Protected guard={credentials === null}>
           <Stack.Screen name="connect" />
         </Stack.Protected>
       </Stack>
-    </>
+    </ThemeProvider>
   );
 }

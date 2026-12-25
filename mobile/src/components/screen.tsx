@@ -1,13 +1,19 @@
 import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 
 import { spacing, useTheme } from '@/theme';
 
-export function Screen({ children }: { children: ReactNode }) {
+interface ScreenProps {
+  children: ReactNode;
+  /** Screen edges to keep clear. Leave out any edge that a header or tab bar already covers. */
+  edges?: Edge[];
+}
+
+export function Screen({ children, edges }: ScreenProps) {
   const { colors } = useTheme();
   return (
-    <SafeAreaView style={[styles.fill, { backgroundColor: colors.background }]}>
+    <SafeAreaView edges={edges} style={[styles.fill, { backgroundColor: colors.background }]}>
       <ScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"

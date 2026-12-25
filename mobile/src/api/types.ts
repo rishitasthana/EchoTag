@@ -11,6 +11,42 @@ export interface UploadResponse {
   message: string;
 }
 
+/** `status` stays a plain string: the backend adds statuses over time, and a new one must not break the app. */
+export interface JobStatus {
+  job_id: string;
+  status: string;
+  error: string | null;
+}
+
+export interface JobDetails {
+  job_id: string;
+  filename: string;
+  title: string | null;
+  duration: number | null;
+  status: string;
+  error: string | null;
+  failed_stage: string | null;
+  chapters: unknown[];
+}
+
+export interface JobSummary {
+  job_id: string;
+  title: string;
+  status: string;
+  duration: number;
+  chapters_count: number;
+  upload_time: string | null;
+}
+
+export interface JobList {
+  jobs: JobSummary[];
+}
+
+export interface RetryResponse {
+  status: string;
+  message: string;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -26,4 +62,51 @@ export function isUser(value: unknown): value is User {
 
 export function isUploadResponse(value: unknown): value is UploadResponse {
   return isRecord(value) && typeof value.job_id === 'string' && typeof value.message === 'string';
+}
+
+function isNullable(value: unknown, type: 'string' | 'number'): boolean {
+  return value === null || typeof value === type;
+}
+
+export function isJobStatus(value: unknown): value is JobStatus {
+  return (
+    isRecord(value) &&
+    typeof value.job_id === 'string' &&
+    typeof value.status === 'string' &&
+    isNullable(value.error, 'string')
+  );
+}
+
+export function isJobDetails(value: unknown): value is JobDetails {
+  return (
+    isRecord(value) &&
+    typeof value.job_id === 'string' &&
+    typeof value.filename === 'string' &&
+    isNullable(value.title, 'string') &&
+    isNullable(value.duration, 'number') &&
+    typeof value.status === 'string' &&
+    isNullable(value.error, 'string') &&
+    isNullable(value.failed_stage, 'string') &&
+    Array.isArray(value.chapters)
+  );
+}
+
+function isJobSummary(value: unknown): value is JobSummary {
+  return (
+    isRecord(value) &&
+    typeof value.job_id === 'string' &&
+    typeof value.title === 'string' &&
+    typeof value.status === 'string' &&
+    typeof value.duration === 'number' &&
+    typeof value.chapters_count === 'number' &&
+    isNullable(value.upload_time, 'string')
+  );
+}
+
+export function isJobList(value: unknown): value is JobList {
+  return isRecord(value) && Array.isArray(value.jobs) && value.jobs.every(isJobSummary);
+}
+
+export function isRetryResponse(value: unknown): value is RetryResponse {
+  return isRecord(value) && typeof value.status === 'string' && typeof value.message === 'string';
 }

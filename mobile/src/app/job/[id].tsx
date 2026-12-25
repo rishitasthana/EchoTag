@@ -1,0 +1,98 @@
+import { useLocalSearchParams } from 'expo-router';
+import { ActivityIndicator } from 'react-native';
+
+import type { ApiCredentials } from '@/api/client';
+import { Button } from '@/components/button';
+import { Card } from '@/components/card';
+import { ErrorMessage } from '@/components/error-message';
+import { Screen } from '@/components/screen';
+import { Text } from '@/components/text';
+import { useConnection } from '@/features/connection/connection-context';
+import { failureTitle, isFinished, stageIndex, statusLabel } from '@/features/processing/job-stages';
+import { StageList } from '@/features/processing/stage-list';
+import { useJobProgress } from '@/features/processing/use-job-progress';
+import { formatDuration } from '@/lib/format';
+import { useTheme } from '@/theme';
+
+export default function JobRoute() {
+  const { credentials } = useConnection();
+  const { id, name } = useLocalSearchParams<{ id: string; name?: string }>();
+  // The key gives each job its own state, so one recording never shows another's progress.
+  return credentials ? <JobScreen key={id} credentials={credentials} jobId={id} name={name} /> : null;
+}
+
+interface JobScreenProps {
+  credentials: ApiCredentials;
+  jobId: string;
+  name?: string;
+}
+
+function JobScreen({ credentials, jobId, name }: JobScreenProps) {
+  const { colors } = useTheme();
+  const { job, problem, details, isRetrying, retryError, retry, checkNow } = useJobProgress(credentials, jobId);
+  const heading = details?.title || name || details?.filename || 'Recording';
+
+  return (
+    <Screen edges={['bottom']}>
+      <Text variant="title" numberOfLines={3}>
+        {heading}
+      </Text>
+
+      {!job && !problem ? <ActivityIndicator accessibilityLabel="Loading status" color={colors.primary} /> : null}
+
+      {job && !isFinished(job.status) ? (
+        <Card>
+          <Text variant="heading" accessibilityLiveRegion="polite">
+            {statusLabel(job.status)}
+          </Text>
+          {stageIndex(job.status) >= 0 ? <StageList status={job.status} /> : <ActivityIndicator color={colors.primary} />}
+          <Text variant="small" color="textMuted">
+            You can leave this screen. The server keeps working, and the recording stays in your library.
+          </Text>
+        </Card>
+      ) : null}
+
+      {job?.status === 'done' ? (
+        <Card>
+          <Text variant="heading" color="secondary" accessibilityLiveRegion="polite">
+            Ready
+          </Text>
+          {details ? <Text color="textMuted">{summaryLine(details.duration, details.chapters.length)}</Text> : null}
+        </Card>
+      ) : null}
+
+      {job?.status === 'failed' ? (
+        <Card>
+          <Text variant="heading" color="error" accessibilityLiveRegion="polite">
+            {failureTitle(details?.failed_stage ?? null)}
+          </Text>
+          {job.error ? (
+            <Text variant="small" color="textMuted" selectable>
+              {job.error}
+            </Text>
+          ) : null}
+          <ErrorMessage message={retryError} />
+          <Button label="Process again" onPress={retry} loading={isRetrying} />
+        </Card>
+      ) : null}
+
+      {problem ? (
+        <Card>
+          <Text variant="heading">{problem.stopped ? "Can't show this recording" : 'Connection problem'}</Text>
+          <ErrorMessage message={problem.message} />
+          {problem.stopped ? null : (
+            <Text variant="small" color="textMuted">
+              {job ? 'Showing the last known status. ' : ''}Trying again automatically.
+            </Text>
+          )}
+          <Button label="Try now" variant="secondary" onPress={checkNow} />
+        </Card>
+      ) : null}
+    </Screen>
+  );
+}
+
+function summaryLine(duration: number | null, chapters: number): string {
+  const count = `${chapters} ${chapters === 1 ? 'chapter' : 'chapters'}`;
+  return duration ? `${formatDuration(duration)} · ${count}` : count;
+}

@@ -1,3 +1,5 @@
+import { useRouter } from 'expo-router';
+
 import type { ApiCredentials } from '@/api/client';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
@@ -16,11 +18,12 @@ export default function UploadRoute() {
 }
 
 function UploadScreen({ credentials }: { credentials: ApiCredentials }) {
+  const router = useRouter();
   const { disconnect } = useConnection();
   const { state, pick, start, cancel, reset } = useUpload(credentials);
 
   return (
-    <Screen>
+    <Screen edges={['top']}>
       <Text variant="title">Upload a recording</Text>
       <Text color="textMuted">
         EchoTag transcribes it and splits it into chapters. Up to {MAX_UPLOAD_MB} MB and 2 hours.
@@ -66,10 +69,13 @@ function UploadScreen({ credentials }: { credentials: ApiCredentials }) {
             <Text color="secondary" accessibilityLiveRegion="polite">
               {state.result.message}
             </Text>
-            <Text variant="small" color="textMuted" selectable>
-              Job ID: {state.result.job_id}
-            </Text>
-            <Button label="Upload another" onPress={reset} />
+            <Button
+              label="View progress"
+              onPress={() =>
+                router.push({ pathname: '/job/[id]', params: { id: state.result.job_id, name: state.file.name } })
+              }
+            />
+            <Button label="Upload another" variant="secondary" onPress={reset} />
           </>
         ) : null}
       </Card>
