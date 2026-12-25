@@ -5,13 +5,17 @@ import { getMe } from '@/api/client';
 import { ApiError } from '@/api/errors';
 import { uploadRecording } from '@/api/upload';
 
-import { clearStagedFiles, stageFile } from './file-staging';
+import { clearStagedFiles, findStagedFile, stageFile } from './file-staging';
 import { useUpload } from './use-upload';
 
 jest.mock('expo-document-picker', () => ({ getDocumentAsync: jest.fn() }));
 jest.mock('@/api/client', () => ({ getMe: jest.fn() }));
 jest.mock('@/api/upload', () => ({ uploadRecording: jest.fn() }));
-jest.mock('./file-staging', () => ({ stageFile: jest.fn(), clearStagedFiles: jest.fn() }));
+jest.mock('./file-staging', () => ({
+  stageFile: jest.fn(),
+  clearStagedFiles: jest.fn(),
+  findStagedFile: jest.fn(),
+}));
 
 const credentials = { baseUrl: 'http://server', apiKey: 'etk_test' };
 const file = { uri: 'file:///talk.mp3', name: 'talk.mp3', size: 100 };
@@ -90,4 +94,16 @@ test('rejects an unsupported file before upload', async () => {
   await act(() => result.current.pick());
 
   expect(result.current.state).toMatchObject({ step: 'idle', error: expect.stringContaining('supported format') });
+});
+
+test('offers a recording that was never uploaded, and keeps it apart from picked files', async () => {
+  jest.mocked(findStagedFile).mockReturnValue(file);
+  const picked = await renderHook(() => useUpload(credentials));
+  expect(picked.result.current.state).toEqual({ step: 'idle', error: null });
+
+  const { result } = await renderHook(() => useUpload(credentials, 'recording'));
+  expect(result.current.state).toEqual({ step: 'ready', file, error: null });
+  await act(async () => result.current.reset());
+  expect(clearStagedFiles).toHaveBeenCalledWith('recording');
+  expect(clearStagedFiles).not.toHaveBeenCalledWith('picked');
 });

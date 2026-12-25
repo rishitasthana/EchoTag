@@ -1,6 +1,8 @@
 import { act, renderHook } from '@testing-library/react-native';
 import { useAudioPlayer, useAudioPlayerStatus, type AudioPlayer, type AudioStatus } from 'expo-audio';
 
+import { mediaSource } from '@/api/jobs';
+
 import { usePlayer } from './use-player';
 
 jest.mock('expo-audio', () => ({
@@ -15,7 +17,7 @@ const setStatus = (status: Partial<AudioStatus>) =>
   jest.mocked(useAudioPlayerStatus).mockReturnValue({
     currentTime: 0, duration: 100, isLoaded: true, isBuffering: false, playing: false, error: null, ...status,
   } as AudioStatus);
-const render = () => renderHook(() => usePlayer(credentials, 'j1', 90));
+const render = () => renderHook(() => usePlayer(mediaSource(credentials, 'j1'), 90));
 
 beforeEach(() => {
   jest.clearAllMocks();

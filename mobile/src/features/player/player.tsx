@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { ApiCredentials } from '@/api/client';
+import { mediaSource } from '@/api/jobs';
 import type { JobDetails } from '@/api/types';
 import { Text } from '@/components/text';
 import { radius, spacing, useTheme } from '@/theme';
@@ -25,7 +26,7 @@ interface PlayerProps {
 export function Player({ credentials, jobId, title, details }: PlayerProps) {
   const { colors } = useTheme();
   const [view, setView] = useState<(typeof VIEWS)[number]>('Transcript');
-  const player = usePlayer(credentials, jobId, details.duration ?? 0);
+  const player = usePlayer(mediaSource(credentials, jobId), details.duration ?? 0);
   const { seekTo, position } = player;
 
   const chapters = useMemo(() => [...details.chapters].sort((a, b) => a.start - b.start), [details.chapters]);

@@ -1,8 +1,7 @@
-import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
+import { useAudioPlayer, useAudioPlayerStatus, type AudioSource } from 'expo-audio';
 import { useCallback, useEffect, useState } from 'react';
 
-import type { ApiCredentials } from '@/api/client';
-import { mediaSource } from '@/api/jobs';
+import { preparePlayback } from '@/lib/audio-mode';
 
 export const SKIP_SECONDS = 15;
 export const RATES = [1, 1.25, 1.5, 1.75, 2, 0.75] as const;
@@ -11,16 +10,15 @@ const UPDATE_INTERVAL_MS = 250;
 /** Players can stop a fraction of a second before the reported end. */
 const END_MARGIN_SECONDS = 0.25;
 
-export function usePlayer(credentials: ApiCredentials, jobId: string, knownDuration: number) {
-  const player = useAudioPlayer(mediaSource(credentials, jobId), { updateInterval: UPDATE_INTERVAL_MS });
+export function usePlayer(source: AudioSource, knownDuration = 0) {
+  const player = useAudioPlayer(source, { updateInterval: UPDATE_INTERVAL_MS });
   const status = useAudioPlayerStatus(player);
   /** Where a seek is heading, shown until the player gets there so the slider doesn't jump back. */
   const [seekTarget, setSeekTarget] = useState<number | null>(null);
   const [rate, setRate] = useState<number>(RATES[0]);
 
   useEffect(() => {
-    // Lectures should be heard with the ring switch on silent, and shouldn't play over music.
-    setAudioModeAsync({ playsInSilentMode: true, interruptionMode: 'doNotMix' }).catch(() => {});
+    preparePlayback().catch(() => {});
   }, []);
 
   const duration = status.duration > 0 ? status.duration : knownDuration;

@@ -7,7 +7,7 @@ import type { UploadResponse } from '@/api/types';
 import { uploadRecording } from '@/api/upload';
 
 import { validateAudioFile, type AudioFile } from './audio-file';
-import { clearStagedFiles, stageFile } from './file-staging';
+import { clearStagedFiles, findStagedFile, stageFile, type StagingArea } from './file-staging';
 
 export type UploadState =
   | { step: 'idle'; error: string | null }
@@ -17,25 +17,40 @@ export type UploadState =
 
 const IDLE: UploadState = { step: 'idle', error: null };
 
-export function useUpload(credentials: ApiCredentials) {
-  const [state, setState] = useState<UploadState>(IDLE);
+function initialState(area: StagingArea): UploadState {
+  if (area !== 'recording') return IDLE;
+  try {
+    const file = findStagedFile(area);
+    return file ? { step: 'ready', file, error: null } : IDLE;
+  } catch {
+    return IDLE;
+  }
+}
+
+export function useUpload(credentials: ApiCredentials, area: StagingArea = 'picked') {
+  const [state, setState] = useState<UploadState>(() => initialState(area));
   const controllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
+
+  /** Takes over the file at `uri` and gets it ready to upload under `name`. */
+  async function select(uri: string, name: string) {
+    const file = await stageFile(uri, name, area);
+    const problem = validateAudioFile(file);
+    if (problem) {
+      clearStagedFiles(area);
+      setState({ step: 'idle', error: problem });
+    } else {
+      setState({ step: 'ready', file, error: null });
+    }
+  }
 
   async function pick() {
     try {
       const picked = await DocumentPicker.getDocumentAsync({ type: ['audio/*', 'application/ogg'] });
       if (picked.canceled) return;
       const [asset] = picked.assets;
-      const file = await stageFile(asset.uri, asset.name);
-      const problem = validateAudioFile(file);
-      if (problem) {
-        clearStagedFiles();
-        setState({ step: 'idle', error: problem });
-      } else {
-        setState({ step: 'ready', file, error: null });
-      }
+      await select(asset.uri, asset.name);
     } catch {
       setState({ step: 'idle', error: "That file couldn't be opened. Try another one." });
     }
@@ -55,7 +70,7 @@ export function useUpload(credentials: ApiCredentials) {
           if (!signal.aborted) setState({ step: 'uploading', file, progress });
         },
       });
-      clearStagedFiles();
+      clearStagedFiles(area);
       setState({ step: 'done', file, result });
     } catch (error) {
       const cancelled = error instanceof ApiError && error.kind === 'cancelled';
@@ -68,9 +83,9 @@ export function useUpload(credentials: ApiCredentials) {
   }
 
   function reset() {
-    clearStagedFiles();
+    clearStagedFiles(area);
     setState(IDLE);
   }
 
-  return { state, pick, start, cancel, reset };
+  return { state, select, pick, start, cancel, reset };
 }

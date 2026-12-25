@@ -1,0 +1,140 @@
+import { Alert, Linking, StyleSheet } from 'react-native';
+
+import type { ApiCredentials } from '@/api/client';
+import { Button } from '@/components/button';
+import { Card } from '@/components/card';
+import { ErrorMessage } from '@/components/error-message';
+import { Screen } from '@/components/screen';
+import { Text } from '@/components/text';
+import { useConnection } from '@/features/connection/connection-context';
+import { Controls } from '@/features/player/controls';
+import { usePlayer } from '@/features/player/use-player';
+import { recordingName } from '@/features/recorder/recording';
+import { useRecorder, type RecorderNotice, type RecorderPhase } from '@/features/recorder/use-recorder';
+import type { AudioFile } from '@/features/upload/audio-file';
+import { UploadStatus } from '@/features/upload/upload-status';
+import { useUpload } from '@/features/upload/use-upload';
+import { formatDuration, formatFileSize } from '@/lib/format';
+
+const PHASE_LABELS: Record<RecorderPhase, string> = {
+  idle: 'Ready to record',
+  starting: 'Starting…',
+  recording: 'Recording',
+  paused: 'Paused',
+  saving: 'Saving…',
+};
+
+const NOTICES: Record<RecorderNotice, string> = {
+  interrupted: 'Something else, such as a call, interrupted the recording. Everything before that is safe.',
+  background: 'Recording paused while the app was in the background, so that part is missing.',
+  limit: 'Recording stopped because it reached the 2-hour limit.',
+};
+
+export default function RecordRoute() {
+  const { credentials } = useConnection();
+  return credentials ? <RecordScreen credentials={credentials} /> : null;
+}
+
+function RecordScreen({ credentials }: { credentials: ApiCredentials }) {
+  const { state, select, start, cancel, reset } = useUpload(credentials, 'recording');
+  const recorder = useRecorder((uri) => select(uri, recordingName(new Date())));
+  const { phase, notice, denied } = recorder;
+  const isCapturing = phase === 'recording' || phase === 'paused';
+
+  function confirmDiscard() {
+    Alert.alert('Discard this recording?', "It hasn't been uploaded, so it can't be recovered.", [
+      { text: 'Keep', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: reset },
+    ]);
+  }
+
+  return (
+    <Screen edges={['top']}>
+      <Text variant="title">Record</Text>
+
+      {notice ? (
+        <Card>
+          <Text accessibilityLiveRegion="polite">{NOTICES[notice]}</Text>
+        </Card>
+      ) : null}
+
+      {state.step === 'idle' ? (
+        <>
+          {denied ? (
+            <Card>
+              <Text variant="heading">Microphone access is off</Text>
+              <Text color="textMuted">
+                {denied.canAskAgain
+                  ? 'EchoTag needs the microphone to record. Tap Start recording and choose Allow.'
+                  : 'EchoTag needs the microphone to record. Turn it on in Settings, then come back and tap Start recording.'}
+              </Text>
+              {denied.canAskAgain ? null : (
+                <Button label="Open Settings" variant="secondary" onPress={() => void Linking.openSettings()} />
+              )}
+            </Card>
+          ) : null}
+
+          <Card>
+            <Text
+              color={phase === 'recording' ? 'error' : 'textMuted'}
+              accessibilityLiveRegion="polite"
+              style={styles.centered}
+            >
+              {PHASE_LABELS[phase]}
+            </Text>
+            <Text accessibilityRole="timer" style={[styles.centered, styles.timer]}>
+              {formatDuration(recorder.elapsedSeconds)}
+            </Text>
+            <ErrorMessage message={recorder.error ?? state.error} />
+            {isCapturing ? (
+              <>
+                {phase === 'recording' ? (
+                  <Button label="Pause" variant="secondary" onPress={recorder.pause} />
+                ) : (
+                  <Button label="Resume" variant="secondary" onPress={recorder.resume} />
+                )}
+                <Button label="Stop" onPress={() => void recorder.stop()} />
+              </>
+            ) : (
+              <Button label="Start recording" onPress={() => void recorder.start()} loading={phase !== 'idle'} />
+            )}
+          </Card>
+
+          <Text variant="small" color="textMuted">
+            Keep EchoTag open while recording. The screen stays on, but locking the phone or switching apps pauses the
+            recording until you come back. Up to 2 hours.
+          </Text>
+        </>
+      ) : (
+        <Card>
+          <Text variant="heading" numberOfLines={2}>
+            {state.file.name}
+          </Text>
+          <Text variant="small" color="textMuted">
+            {formatFileSize(state.file.size)}
+          </Text>
+          {state.step === 'ready' ? (
+            <>
+              <Preview file={state.file} />
+              <ErrorMessage message={state.error} />
+              <Button label={state.error ? 'Try again' : 'Upload'} onPress={() => void start(state.file)} />
+              <Button label="Discard" variant="secondary" onPress={confirmDiscard} />
+            </>
+          ) : (
+            <UploadStatus state={state} onCancel={cancel} onReset={reset} resetLabel="Record another" />
+          )}
+        </Card>
+      )}
+    </Screen>
+  );
+}
+
+function Preview({ file }: { file: AudioFile }) {
+  const player = usePlayer({ uri: file.uri });
+  return <Controls player={player} />;
+}
+
+const styles = StyleSheet.create({
+  centered: { textAlign: 'center' },
+  timer: { fontSize: 48, lineHeight: 60, fontWeight: '700', fontVariant: ['tabular-nums'] },
+});
