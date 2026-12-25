@@ -2,10 +2,13 @@
 
 The EchoTag app for iPhone and Android, built with Expo (React Native) and TypeScript. It talks to the same FastAPI backend as the web app.
 
-- **Library**: your recordings and their status, including ones uploaded from the web app.
-- **Record**: record with pause and resume, listen back, then upload or discard.
-- **Upload**: send an audio file from the phone, with progress and cancel.
-- **Player**: transcript that follows the audio, chapters, tap to seek, 15-second skips and playback speed.
+- **Library**: your recordings and their status, with filters, rename, delete and continue listening.
+- **Search**: find what was said in any recording and jump to that moment.
+- **Record**: record with pause and resume, listen back, then upload or discard. Live captions show words as they're spoken.
+- **Upload**: several audio or video files at once, or a link, with the same processing options as the web app.
+- **Player**: audio and video, transcript that follows along, chapters, tap to seek, 15-second skips and playback speed.
+- **Each recording**: summaries, action items, study, meeting and podcast lenses, Ask, analytics, editing of the transcript, chapters and speakers, clips, share links and exports.
+- **More**: playlists, people, places and dates, compare, vocabulary, podcast feeds, integrations, API keys, webhooks, web sign-ins and the accuracy report.
 
 It follows the phone's light or dark mode.
 
@@ -24,7 +27,7 @@ It follows the phone's light or dark mode.
 flowchart LR
     subgraph Phone ["Phone"]
         Screens["Screens (src/app)"]
-        Features["Features (src/features):<br/>connection, library, recorder,<br/>upload, processing, player"]
+        Features["Features (src/features):<br/>connection, library, recorder,<br/>upload, player, recording, live"]
         Client["API client (src/api)"]
         Key[("Secure storage:<br/>API key")]
     end
@@ -46,6 +49,7 @@ flowchart LR
 
 | Step | Endpoint |
 |---|---|
+| Sign in | `POST /auth/login`, then `POST /api-keys` for a key of the app's own |
 | Check the API key | `GET /auth/me` |
 | List recordings | `GET /jobs` |
 | Upload audio | `POST /upload` |
@@ -53,6 +57,9 @@ flowchart LR
 | Load transcript and chapters | `GET /results/{job_id}` |
 | Play the audio | `GET /media/{job_id}` |
 | Process a failed recording again | `POST /jobs/{job_id}/retry` |
+| Live captions | `POST /auth/stream-token`, then `WS /ws/live` |
+
+The other endpoints are in `src/api`, one file per area. Every answer is checked against the shape the app expects before it is used.
 
 ## Run it on your phone
 
@@ -85,7 +92,7 @@ npm install
 copy .env.example .env.local
 ```
 
-In `.env.local`, put your computer's address in both lines, then start Expo:
+In `.env.local`, put your computer's address in each line that has one, then start Expo:
 
 ```
 npx expo start
@@ -95,9 +102,13 @@ Scan the QR code with the iPhone Camera app, or with Expo Go on Android. If scan
 
 Restart Expo after changing `.env.local`.
 
-### 4. Connect
+### 4. Sign in
 
-In the web app, open **Settings > API Keys** and create a key with read and write access. Paste it into the mobile app once. It is kept in the phone's secure storage and can be revoked in the web app.
+Sign in with the email and password you use in the web app, or create an account. The app then makes an API key for itself and keeps only that, in the phone's secure storage. Your password is not saved. Signing out revokes the key.
+
+You can also paste an API key from the web app's **Settings > API Keys**.
+
+**Google sign-in** is off until both sides have the ID of a Google "Web application" client: `GOOGLE_CLIENT_ID` in `backend/.env`, and `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` in `eas.json`. Also remove the two `react-native-nitro` packages from `expo.autolinking.exclude` in `package.json`, then build again. It works only in the built Android app, not in Expo Go.
 
 ### Quick test
 
@@ -119,7 +130,7 @@ npx eas-cli@latest build --platform android --profile preview
 
 `init` links the project to your account and adds a project id to `app.json`. When the build finishes, open its link on the Android phone and install it.
 
-**How the APK reaches the backend.** The backend address is written into the app when it is built, from `EXPO_PUBLIC_API_URL` in `eas.json`. Your `.env.local` isn't used for this. The default, `http://192.168.137.1:8000`, is the computer hotspot address. For another address, change it and build again. The backend must be running and on the same network as the phone.
+**How the APK reaches the backend.** The backend address is written into the app when it is built, from `EXPO_PUBLIC_API_URL` in `eas.json`. `EXPO_PUBLIC_WEB_URL` is the web app's address, used in share links. Your `.env.local` isn't used for this. The default, `http://192.168.137.1:8000`, is the computer hotspot address. For another address, change it and build again. The backend must be running and on the same network as the phone.
 
 **Plain HTTP.** Android 9 and later block unencrypted `http://` traffic by default, and the local backend has no HTTPS certificate. `app.json` therefore sets `usesCleartextTraffic` to `true`. Anyone on the same network could read the traffic, including the API key, so use this build only on a network you trust. For a public server, use an `https://` address and remove that setting.
 
@@ -130,6 +141,8 @@ npx eas-cli@latest build --platform android --profile preview
 - Recording pauses while the phone is locked or another app is open, and continues when you return. That time isn't recorded.
 - Closing the app while recording loses that recording. After you tap **Stop**, it is kept until you upload or discard it.
 - Recordings can be up to 2 hours and 500 MB, which are the backend's default limits.
+- Live captions are lost if the connection drops before you stop. Record keeps the sound on the phone, so use it for anything important.
+- Share links open the web app at your computer's address, so they work only on the same network.
 - The app needs a connection to the backend. There is no offline mode.
 
 ## Checks

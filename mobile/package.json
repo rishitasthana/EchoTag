@@ -66,5 +66,13 @@
       "/node_modules/",
       "/dist/"
     ]
+  },
+  "expo": {
+    "autolinking": {
+      "exclude": [
+        "react-native-nitro-google-signin",
+        "react-native-nitro-modules"
+      ]
+    }
   }
 }
