@@ -15,7 +15,7 @@ import { signedIn } from '@/features/connection/signed-in';
 import { useAction } from '@/hooks/use-action';
 import { useApi } from '@/hooks/use-api';
 import { confirm } from '@/lib/confirm';
-import { formatDate, parseServerDate } from '@/lib/format';
+import { formatDate, parseServerDate, plural } from '@/lib/format';
 
 export default signedIn(function FeedsScreen({ credentials }) {
   const feeds = useApi(credentials, listFeeds);
@@ -43,7 +43,7 @@ export default signedIn(function FeedsScreen({ credentials }) {
     run(async () => {
       setChecked(null);
       const result = await checkFeed(credentials, id);
-      const message = result.error ?? `${result.ingested.length} new episodes added, ${result.skipped} skipped.`;
+      const message = result.error ?? `${plural(result.ingested.length, 'new episode')} added, ${result.skipped} skipped.`;
       setChecked({ id, message });
       feeds.refresh();
     }, `check ${id}`);
@@ -72,6 +72,9 @@ export default signedIn(function FeedsScreen({ credentials }) {
           autoCorrect={false}
         />
         <TextField label="Name (optional)" value={title} onChangeText={setTitle} />
+        <Text variant="small" bold>
+          Lens for new episodes
+        </Text>
         <Choices label="Lens for new episodes" options={LENSES} value={lens} onChange={setLens} />
         <SwitchRow label="Create the lens for each episode" value={createNow} onChange={setCreateNow} />
         <ErrorMessage message={error} />
@@ -87,7 +90,7 @@ export default signedIn(function FeedsScreen({ credentials }) {
                 <Card key={id}>
                   <Text variant="heading">{feed.title}</Text>
                   <Text variant="small" color="textMuted">
-                    {feed.ingested_count} episodes added
+                    {plural(feed.ingested_count, 'episode')} added
                     {lastChecked ? `, last checked ${formatDate(lastChecked)}` : ', not checked yet'}
                   </Text>
                   <ErrorMessage message={feed.last_error} />

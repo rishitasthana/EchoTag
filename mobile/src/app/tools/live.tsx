@@ -33,6 +33,9 @@ export default signedIn(function LiveScreen({ credentials }) {
             the connection drops, the recording is lost. For anything important, use Record instead.
           </Text>
           <TextField label="Title (optional)" value={title} onChangeText={setTitle} />
+          <Text variant="small" bold>
+            Lens
+          </Text>
           <Choices label="Lens" options={LENSES} value={lens} onChange={setLens} />
           <ErrorMessage message={error} />
           {savedJobId ? (

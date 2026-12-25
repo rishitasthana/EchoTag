@@ -6,7 +6,7 @@ import { Card } from '@/components/card';
 import { ProgressBar } from '@/components/progress-bar';
 import { TabScroll } from '@/components/tab-scroll';
 import { Text } from '@/components/text';
-import { formatDuration } from '@/lib/format';
+import { formatDuration, plural } from '@/lib/format';
 import { spacing } from '@/theme';
 
 import { fillersPerMinute, pauseStats, speakerStats, topWords } from './analytics';
@@ -43,7 +43,7 @@ export function AnalyticsTab({ details, duration, onSeek }: AnalyticsTabProps) {
             </View>
             <ProgressBar fraction={speaker.percent / 100} label={`${speaker.name}'s share of the recording`} />
             <Text variant="small" color="textMuted">
-              {formatDuration(speaker.seconds)} · {speaker.words} words · {speaker.turns} turns ·{' '}
+              {formatDuration(speaker.seconds)} · {plural(speaker.words, 'word')} · {plural(speaker.turns, 'turn')} ·{' '}
               {speaker.wordsPerMinute} words a minute
             </Text>
           </View>
@@ -57,11 +57,11 @@ export function AnalyticsTab({ details, duration, onSeek }: AnalyticsTabProps) {
       <Card>
         <Text variant="heading">Fillers and pauses</Text>
         <Text>
-          {fillers.length} fillers such as &quot;um&quot; and &quot;uh&quot;, or {fillersPerMinute(fillers.length, duration)} a
+          {plural(fillers.length, 'filler')} such as &quot;um&quot; and &quot;uh&quot;, or {fillersPerMinute(fillers.length, duration)} a
           minute.
         </Text>
         <Text>
-          {silence.count} long pauses, {silence.seconds} seconds in total. That is {silence.percent}% of the recording.
+          {plural(silence.count, 'long pause')}, {plural(silence.seconds, 'second')} in total. That is {silence.percent}% of the recording.
         </Text>
       </Card>
       {density?.windows?.length ? (

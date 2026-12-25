@@ -57,7 +57,7 @@ function RootNavigator() {
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="job/[id]" options={{ title: 'Recording' }} />
           <Stack.Screen name="tools/live" options={{ title: 'Live captions' }} />
-          <Stack.Screen name="tools/playlists/index" options={{ title: 'Playlists' }} />
+          <Stack.Screen name="tools/playlists" options={{ title: 'Playlists' }} />
           <Stack.Screen name="tools/playlists/[id]" options={{ title: 'Playlist' }} />
           <Stack.Screen name="tools/entities" options={{ title: 'People, places and dates' }} />
           <Stack.Screen name="tools/compare" options={{ title: 'Compare' }} />

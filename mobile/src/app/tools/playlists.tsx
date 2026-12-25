@@ -15,6 +15,7 @@ import { signedIn } from '@/features/connection/signed-in';
 import { useAction } from '@/hooks/use-action';
 import { useApi } from '@/hooks/use-api';
 import { confirm } from '@/lib/confirm';
+import { plural } from '@/lib/format';
 
 export default signedIn(function PlaylistsScreen({ credentials }) {
   const router = useRouter();
@@ -62,7 +63,7 @@ export default signedIn(function PlaylistsScreen({ credentials }) {
             <ListRow
               key={playlist.playlist_id}
               title={playlist.title}
-              description={`${playlist.clips.length} clips about ${playlist.query}`}
+              description={`${plural(playlist.clips.length, 'clip')} about ${playlist.query}`}
               onPress={() => open(playlist.playlist_id)}
             >
               <IconButton

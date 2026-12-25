@@ -4,7 +4,7 @@ import type { JobSummary } from '@/api/types';
 import { IconButton } from '@/components/icon-button';
 import { Text } from '@/components/text';
 import { statusLabel } from '@/features/processing/job-stages';
-import { formatDate, formatDuration, parseServerDate } from '@/lib/format';
+import { formatDate, formatDuration, parseServerDate, plural } from '@/lib/format';
 import { radius, spacing, useTheme, type Colors } from '@/theme';
 
 export function JobRow({ job, onPress, onMenu }: { job: JobSummary; onPress: () => void; onMenu: () => void }) {
@@ -47,7 +47,7 @@ function describe(job: JobSummary): string {
   const parts = [
     date ? formatDate(date) : null,
     job.duration > 0 ? formatDuration(job.duration) : null,
-    job.status === 'done' ? `${job.chapters_count} ${job.chapters_count === 1 ? 'chapter' : 'chapters'}` : null,
+    job.status === 'done' ? plural(job.chapters_count, 'chapter') : null,
   ];
   return parts.filter(Boolean).join(' · ');
 }

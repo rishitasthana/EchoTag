@@ -1,6 +1,7 @@
 import { endAllSessions, endSession, listSessions } from '@/api/settings';
 import { Button } from '@/components/button';
 import { ErrorMessage } from '@/components/error-message';
+import { IconButton } from '@/components/icon-button';
 import { ListRow } from '@/components/list-row';
 import { ResourceView } from '@/components/resource-view';
 import { Screen } from '@/components/screen';
@@ -44,9 +45,9 @@ export default signedIn(function SessionsScreen({ credentials }) {
                     title={session.user_agent || 'Unknown browser'}
                     description={[session.ip_address, lastUsed && `last used ${formatDate(lastUsed)}`].filter(Boolean).join(' · ')}
                   >
-                    <Button
-                      label="Sign out"
-                      variant="secondary"
+                    <IconButton
+                      icon={{ ios: 'rectangle.portrait.and.arrow.right', android: 'logout' }}
+                      label={`Sign out ${session.user_agent || 'this browser'}`}
                       disabled={isBusy}
                       loading={busyKey === id}
                       onPress={() =>

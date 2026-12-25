@@ -1,4 +1,5 @@
-import { Pressable, ScrollView, StyleSheet } from 'react-native';
+import { useRef } from 'react';
+import { Pressable, ScrollView, StyleSheet, type ScrollViewInstance } from 'react-native';
 
 import { radius, spacing, useTheme } from '@/theme';
 
@@ -16,8 +17,10 @@ interface ChoicesProps<T extends string> {
 /** A row of pills that scrolls sideways when it doesn't fit. */
 export function Choices<T extends string>({ label, options, value, onChange, role = 'radio' }: ChoicesProps<T>) {
   const { colors } = useTheme();
+  const scrollRef = useRef<ScrollViewInstance>(null);
   return (
     <ScrollView
+      ref={scrollRef}
       horizontal
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
@@ -34,6 +37,10 @@ export function Choices<T extends string>({ label, options, value, onChange, rol
             accessibilityRole={role}
             accessibilityState={role === 'tab' ? { selected: isSelected } : { checked: isSelected }}
             onPress={() => onChange(option.value)}
+            // Runs when the row first appears, so a choice further along isn't hidden.
+            onLayout={({ nativeEvent: { layout } }) => {
+              if (isSelected) scrollRef.current?.scrollTo({ x: Math.max(0, layout.x - spacing.xl), animated: false });
+            }}
             style={({ pressed }) => [
               styles.pill,
               { backgroundColor: isSelected ? colors.primary : colors.surfaceHigh, opacity: pressed ? 0.8 : 1 },

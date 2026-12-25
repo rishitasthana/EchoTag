@@ -18,6 +18,9 @@ export function formatDuration(seconds: number): string {
  * Reads a backend timestamp. MongoDB returns UTC times without a time zone, and JavaScript would
  * read those as local time, so a missing zone is treated as UTC.
  */
+/** "1 clip", "2 clips". */
+export const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+
 export function parseServerDate(value: string): Date | null {
   const hasZone = /(Z|[+-]\d{2}:?\d{2})$/i.test(value);
   const date = new Date(hasZone ? value : `${value}Z`);

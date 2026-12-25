@@ -5,6 +5,7 @@ import type { StudyItems } from '@/api/lenses';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Text } from '@/components/text';
+import { plural } from '@/lib/format';
 import { radius, spacing, useTheme } from '@/theme';
 
 import { TimedText } from './timed-text';
@@ -26,7 +27,7 @@ export function Quiz({ questions, onSeek }: QuizProps) {
   return (
     <>
       <Text bold accessibilityLiveRegion="polite">
-        {answered === 0 ? `${questions.length} questions` : `${correct} of ${answered} correct`}
+        {answered === 0 ? plural(questions.length, 'question') : `${correct} of ${answered} correct`}
       </Text>
       {questions.map((question, index) => {
         const answer = picked[index];

@@ -13,6 +13,7 @@ import { TextField } from '@/components/text-field';
 import { signedIn } from '@/features/connection/signed-in';
 import { useApi } from '@/hooks/use-api';
 import { useResource } from '@/hooks/use-resource';
+import { plural } from '@/lib/format';
 
 /** The kinds in backend/pipeline/entities.py. */
 const TYPES = [
@@ -26,8 +27,6 @@ const TYPES = [
 
 /** Keeps the list quick to draw. Searching finds the rest. */
 const MAX_SHOWN = 100;
-
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
 export default signedIn(function EntitiesScreen({ credentials }) {
   const entities = useApi(credentials, listEntities);
