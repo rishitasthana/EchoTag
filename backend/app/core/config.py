@@ -95,6 +95,7 @@ class Settings(BaseSettings):
     LOGIN_LOCKOUT_SECONDS: int = 300
     ENABLE_TOTP: bool = False
     TOTP_ISSUER: str = "EchoTag"
+    GOOGLE_CLIENT_ID: str = ""  # Web OAuth client ID; blank disables Google sign-in
     STREAM_MEDIA_TOKEN_TTL_SECONDS: int = 300       # 5 min capability token for media Range streaming
     STREAM_WS_TOKEN_TTL_SECONDS: int = 60           # 60s single-use token for Live WebSocket
 

@@ -4,6 +4,7 @@ EchoTag — Authentication & User Profile Routes.
 Endpoints:
   POST /api/v1/auth/signup  — Register new account
   POST /api/v1/auth/login   — Authenticate existing account
+  POST /api/v1/auth/google  — Sign in with a Google ID token
   GET  /api/v1/auth/me      — Get current user profile
   POST /api/v1/auth/demo    — 1-click evaluator login
 """
@@ -13,10 +14,12 @@ import re
 import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 
 from app.api.v1.schemas import (
     AuthResponse,
+    GoogleLoginRequest,
     LoginRequest,
     SessionItem,
     SessionListResponse,
@@ -30,6 +33,7 @@ from app.api.v1.schemas import (
     UserResponse,
 )
 from app.core.config import settings
+from app.core.google_auth import GoogleKeysUnavailableError, verify_google_id_token
 from app.core.logging_config import audit_log
 from app.core.rate_limit import check_rate_limit
 from app.core.security import (
@@ -389,6 +393,49 @@ async def login(payload: LoginRequest, request: Request, response: Response) -> 
 
     await reset_login_failures(user["user_id"])
     audit_log("auth.login", user_id=user["user_id"], ip=_client_ip(request))
+    return await _issue_session_response(response, request, user)
+
+
+@router.post("/google", response_model=AuthResponse)
+async def login_google(payload: GoogleLoginRequest, request: Request, response: Response) -> AuthResponse:
+    """Sign in with a Google ID token, creating the account on first use. Off unless GOOGLE_CLIENT_ID is set."""
+    check_rate_limit(f"auth_google:{_client_ip(request)}", settings.AUTH_RATE_LIMIT_PER_MIN)
+    if not settings.GOOGLE_CLIENT_ID.strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Google sign-in is not set up on this server.",
+        )
+
+    try:
+        claims = await run_in_threadpool(verify_google_id_token, payload.id_token, settings.GOOGLE_CLIENT_ID.strip())
+    except GoogleKeysUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not reach Google to check your sign-in. Please try again.",
+        ) from exc
+    if claims is None:
+        audit_log("auth.google_failed", ip=_client_ip(request), outcome="denied")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Google sign-in could not be verified. Please try again.",
+        )
+
+    email = claims["email"].strip().lower()
+    user = await get_user_by_email(email)
+    if user and settings.ENABLE_TOTP and user.get("totp_enabled"):
+        # Google must not become a way around the account's second factor.
+        audit_log("auth.google_failed", user_id=user["user_id"], ip=_client_ip(request), outcome="denied")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account uses two-step codes. Please sign in with your password and code.",
+        )
+    if not user:
+        name = str(claims.get("name") or "").strip()[:120] or email.split("@")[0].capitalize()
+        # The account needs a hash, but nobody knows this password, so only Google can open it.
+        user = await create_user(email=email, password_hash=hash_password(secrets.token_urlsafe(32)), name=name)
+        audit_log("auth.signup", user_id=user["user_id"], ip=_client_ip(request), detail="google")
+
+    audit_log("auth.login", user_id=user["user_id"], ip=_client_ip(request), detail="google")
     return await _issue_session_response(response, request, user)
 
 

@@ -225,6 +225,12 @@ class LoginRequest(BaseModel):
     totp_code: str | None = Field(default=None, max_length=32)
 
 
+class GoogleLoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id_token: str = Field(..., min_length=1, max_length=8192)
+
+
 class UserResponse(BaseModel):
     user_id: str
     email: str
