@@ -30,6 +30,7 @@ from app.api.v1.schemas import (
     UserResponse,
 )
 from app.core.config import settings
+from app.core.logging_config import audit_log
 from app.core.rate_limit import check_rate_limit
 from app.core.security import (
     build_totp_uri,
@@ -330,6 +331,7 @@ async def signup(payload: SignUpRequest, request: Request, response: Response) -
 
     p_hash = hash_password(payload.password)
     user = await create_user(email=email, password_hash=p_hash, name=name)
+    audit_log("auth.signup", user_id=user["user_id"], ip=_client_ip(request))
     return await _issue_session_response(response, request, user)
 
 
@@ -342,6 +344,7 @@ async def login(payload: LoginRequest, request: Request, response: Response) -> 
 
     locked, retry_after = is_user_locked_out(user)
     if locked:
+        audit_log("auth.lockout", user_id=(user or {}).get("user_id"), ip=_client_ip(request), outcome="blocked")
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=f"Too many failed login attempts. Try again in {retry_after} seconds.",
@@ -360,6 +363,7 @@ async def login(payload: LoginRequest, request: Request, response: Response) -> 
                 # Clear generic failure first; subsequent logins return 429 with Retry-After,
                 # or let failed attempt count stay recorded while keeping non-enumeration on wrong pw.
                 _ = lock_retry
+        audit_log("auth.login_failed", user_id=(user or {}).get("user_id"), ip=_client_ip(request), outcome="denied")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=GENERIC_LOGIN_ERROR,
@@ -377,12 +381,14 @@ async def login(payload: LoginRequest, request: Request, response: Response) -> 
                 threshold=settings.LOGIN_LOCKOUT_THRESHOLD,
                 lockout_seconds=settings.LOGIN_LOCKOUT_SECONDS,
             )
+            audit_log("auth.totp_failed", user_id=user["user_id"], ip=_client_ip(request), outcome="denied")
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail=GENERIC_LOGIN_ERROR,
             )
 
     await reset_login_failures(user["user_id"])
+    audit_log("auth.login", user_id=user["user_id"], ip=_client_ip(request))
     return await _issue_session_response(response, request, user)
 
 
@@ -406,6 +412,7 @@ async def refresh_session(request: Request, response: Response) -> AuthResponse:
     )
     if err or not new_raw or not session_doc:
         _clear_auth_cookies(response)
+        audit_log("auth.refresh_rejected", ip=_client_ip(request), outcome="denied", detail=str(err or "invalid"))
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh session revoked or expired.",
@@ -449,6 +456,7 @@ async def logout_everywhere(
     """Revoke all active refresh sessions for the authenticated user ("Sign out everywhere")."""
     revoked_count = await revoke_all_user_sessions(user["user_id"], reason="logout_all")
     _clear_auth_cookies(response)
+    audit_log("auth.logout_all", user_id=user["user_id"], revoked_sessions=revoked_count)
     return {"status": "ok", "revoked_sessions": revoked_count}
 
 
@@ -508,6 +516,7 @@ async def totp_enable(
     if not secret or not verify_totp_code(secret, payload.code):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid TOTP verification code.")
     await enable_totp(user["user_id"], encrypt_secret(secret))
+    audit_log("auth.totp_enabled", user_id=user["user_id"])
     return {"status": "enabled", "totp_enabled": True}
 
 
@@ -523,6 +532,7 @@ async def totp_disable(
     if not full_user or not verify_password(payload.password, full_user.get("password_hash", "")):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=GENERIC_LOGIN_ERROR)
     await disable_totp(user["user_id"])
+    audit_log("auth.totp_disabled", user_id=user["user_id"])
     return {"status": "disabled", "totp_enabled": False}
 
 

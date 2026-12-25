@@ -144,7 +144,7 @@ export default function ExplorePage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search videos, podcasts, lectures, and transcripts..."
-              className="w-full h-12 pl-11 pr-12 rounded-xl bg-surface-container text-on-surface placeholder:text-on-surface-variant/60 font-body-md text-body-md focus:outline-none focus:ring-2 focus:ring-primary/40 focus:bg-surface-container-high transition-all shadow-md border border-outline-variant/20"
+              className="w-full h-12 pl-11 pr-12 rounded-xl bg-surface-container text-on-surface placeholder:text-on-surface-variant font-body-md text-body-md focus:outline-none focus:ring-2 focus:ring-primary/40 focus:bg-surface-container-high transition-all shadow-md border border-outline-variant/20"
             />
             {searchQuery && (
               <button
@@ -170,8 +170,8 @@ export default function ExplorePage() {
                   showToast(`Length filter: ${s.label}`)
                 }}
                 className={`px-3 py-1 rounded-full font-label-sm text-label-sm whitespace-nowrap transition-colors ${selectedSpan === s.id
-                    ? 'bg-secondary text-on-secondary font-bold shadow-sm'
-                    : 'bg-surface-container text-on-surface hover:bg-surface-container-high'
+                  ? 'bg-secondary text-on-secondary font-bold shadow-sm'
+                  : 'bg-surface-container text-on-surface hover:bg-surface-container-high'
                   }`}
               >
                 {s.label}
@@ -273,20 +273,20 @@ export default function ExplorePage() {
                   showToast(`Filter: ${t}`)
                 }}
                 className={`px-3.5 py-1.5 rounded-full font-label-md text-label-md shrink-0 transition-all flex items-center gap-1.5 ${isDisabled
-                    ? 'bg-surface-container/40 text-on-surface-variant/40 border border-outline-variant/15 cursor-not-allowed opacity-45'
-                    : isSelected
-                      ? 'bg-primary text-on-primary font-bold shadow-[0_0_12px_rgba(214,186,255,0.35)] active:scale-95'
-                      : 'bg-surface-container-high text-on-surface hover:bg-surface-container-highest active:scale-95'
+                  ? 'bg-surface-container/40 text-on-surface-variant/40 border border-outline-variant/15 cursor-not-allowed opacity-45'
+                  : isSelected
+                    ? 'bg-primary text-on-primary font-bold shadow-[0_0_12px_rgba(214,186,255,0.35)] active:scale-95'
+                    : 'bg-surface-container-high text-on-surface hover:bg-surface-container-highest active:scale-95'
                   }`}
                 title={isDisabled ? `No recordings in ${t}` : `${t} (${count})`}
               >
                 <span>{t}</span>
                 <span
                   className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${isSelected
-                      ? 'bg-surface-container-lowest/30 text-on-primary font-bold'
-                      : isDisabled
-                        ? 'bg-transparent text-on-surface-variant/40'
-                        : 'bg-surface-container-highest text-on-surface-variant'
+                    ? 'bg-surface-container-lowest text-primary font-bold'
+                    : isDisabled
+                      ? 'bg-transparent text-on-surface-variant/40'
+                      : 'bg-surface-container-highest text-on-surface-variant'
                     }`}
                 >
                   {count}
@@ -326,7 +326,6 @@ export default function ExplorePage() {
                       )}
                       <button
                         type="button"
-                        aria-label="Play media"
                         onClick={(e) => {
                           e.stopPropagation()
                           loadTrack(job.job_id, { title: job.title, cover_art: job.cover_art })
@@ -334,7 +333,8 @@ export default function ExplorePage() {
                         }}
                         className="absolute bottom-1.5 right-1.5 w-8 h-8 rounded-full bg-secondary text-on-secondary flex items-center justify-center shadow-md active:scale-90 transition-transform"
                       >
-                        <span className="material-symbols-outlined text-[18px]">play_arrow</span>
+                        <span className="sr-only">Play media</span>
+                        <span aria-hidden="true" className="material-symbols-outlined text-[18px]">play_arrow</span>
                       </button>
                     </div>
 
@@ -386,9 +386,9 @@ export default function ExplorePage() {
                       showToast('Could not load demo account')
                     }
                   }}
-                  className="px-5 py-2 rounded-full bg-secondary-container text-on-secondary-container border border-secondary/40 text-xs font-bold flex items-center gap-1.5"
+                  className="px-5 py-2 rounded-full bg-secondary text-on-secondary border border-secondary/40 text-xs font-bold flex items-center gap-1.5"
                 >
-                  <span className="material-symbols-outlined text-[16px] text-secondary">bolt</span>
+                  <span aria-hidden="true" className="material-symbols-outlined text-[16px] text-on-secondary">bolt</span>
                   Try Demo Account
                 </button>
               )}

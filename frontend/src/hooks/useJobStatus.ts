@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { getStatus, getResults } from '../api/client'
+import { getAccessToken, getStatus, getResults } from '../api/client'
 import type { RecordingJob } from '../types/api'
 import { cacheOfflineRecording, getOfflineRecording } from '../utils/offlineCache'
 
@@ -48,6 +48,12 @@ export function useJobStatus(jobId: string | null | undefined): UseJobStatusRetu
         stopPolling()
         return
       }
+    }
+
+    if (!getAccessToken()) {
+      setIsLoading(false)
+      stopPolling()
+      return
     }
 
     try {

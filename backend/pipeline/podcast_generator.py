@@ -19,7 +19,9 @@ from pipeline.lens_common import (
     effective_chapters,
     fmt_time,
     fmt_youtube_time,
+    frame_untrusted_data,
     get_recording_duration,
+    sanitize_untrusted_for_prompt,
 )
 from pipeline.lens_schemas import ChapterPodcastBatchModel, PodcastQuoteModel
 
@@ -124,12 +126,16 @@ def _llm_podcast_for_chapter(
     if not excerpt:
         return None, "local"
 
+    safe_title = sanitize_untrusted_for_prompt(title, max_chars=200)
+    safe_ch_title = sanitize_untrusted_for_prompt(ch_title, max_chars=200)
+    framed_excerpt = frame_untrusted_data("podcast_transcript", excerpt, max_chars=4500)
+
     prompt = (
-        f"Create podcast show notes for ONE chapter of '{title}'.\n"
-        f"Chapter ID: {cid} | Topic: {ch_title} | Start: {c_start}s | End: {c_end}s.\n"
+        f"Create podcast show notes for ONE chapter of '{safe_title}'.\n"
+        f"Chapter ID: {cid} | Topic: {safe_ch_title} | Start: {c_start}s | End: {c_end}s.\n"
         "IMPORTANT: Any entry in quotable_moments MUST be an EXACT word-for-word substring copied from the transcript excerpt below.\n"
         "Do NOT include emojis.\n\n"
-        f"Transcript excerpt:\n{excerpt}\n\n"
+        f"{framed_excerpt}\n\n"
         "Return strict JSON:\n"
         "{\n"
         '  "chapter_note": "1-2 engaging sentences summarizing what listeners learn in this segment.",\n'

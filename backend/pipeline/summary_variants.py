@@ -5,12 +5,21 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+from pydantic import BaseModel, Field
+
 from pipeline.lens_common import (
     call_cloud_llm,
+    call_llm_validated,
     effective_chapters,
     fmt_time,
+    frame_untrusted_data,
     split_sentences_clean,
 )
+
+
+class _SummaryTranslationModel(BaseModel):
+    summary: str = Field(min_length=1)
+    bullets: list[str] = Field(default_factory=list)
 
 SummaryLength = Literal["tldr", "bullets", "detailed"]
 
@@ -100,24 +109,15 @@ def generate_summary_variant(
         prompt = (
             f"Translate the following {length} recording summary accurately into {lang_name}. "
             'Return strict JSON only: {"summary": "...", "bullets": ["..."]}.\n\n'
-            f"SUMMARY:\n{summary_text}"
+            f"{frame_untrusted_data('summary', summary_text, max_chars=4500)}"
         )
-        raw = call_cloud_llm(prompt)
-        if raw:
-            import json
-            import re
-
-            cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.DOTALL).strip()
-            try:
-                parsed = json.loads(cleaned)
-                if isinstance(parsed.get("summary"), str) and parsed["summary"].strip():
-                    summary_text = parsed["summary"].strip()
-                    if isinstance(parsed.get("bullets"), list) and parsed["bullets"]:
-                        bullets = [str(b) for b in parsed["bullets"][:5]]
-                    generated_by = "llm"
-                    translated = True
-            except (json.JSONDecodeError, ValueError, TypeError):
-                pass
+        validated, provider = call_llm_validated(prompt, _SummaryTranslationModel, llm_fn=call_cloud_llm)
+        if validated is not None:
+            summary_text = validated.summary.strip()
+            if validated.bullets:
+                bullets = [str(b) for b in validated.bullets[:5] if str(b).strip()]
+            generated_by = provider
+            translated = True
 
     return {
         "length": length,

@@ -26,6 +26,7 @@ import shutil
 import threading
 import uuid
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import (
     APIRouter,
@@ -138,13 +139,17 @@ from app.api.v1.schemas import (
 )
 from app.core.config import settings
 from app.core.database import get_database
+from app.core.logging_config import audit_log
 from app.core.rate_limit import check_rate_limit
 from app.core.security import decode_access_token
 from app.core.storage import (
+    check_clamav_scan,
+    enforce_user_upload_quota,
     get_audio_path,
     resolve_thumbnail_path,
     save_remote_url,
     save_upload,
+    validate_media_magic_bytes,
     validate_media_with_ffprobe,
     validate_safe_remote_url,
 )
@@ -227,6 +232,13 @@ router.include_router(auth_router)
 
 def _client_ip(request: Request) -> str:
     return request.client.host if request.client and request.client.host else "unknown"
+
+
+def _inline_content_disposition(filename: str) -> str:
+    """Build an inline Content-Disposition value; HTTP headers are latin-1, so encode other names (RFC 6266)."""
+    if filename.isascii() and filename.isprintable() and not set(filename) & {'"', "\\"}:
+        return f'inline; filename="{filename}"'
+    return f"inline; filename*=utf-8''{quote(filename, safe='')}"
 
 
 def _serve_media_with_range(
@@ -312,7 +324,7 @@ def _serve_media_with_range(
             "Content-Range": f"bytes {start}-{end}/{file_size}",
             "Accept-Ranges": "bytes",
             "Content-Length": str(content_length),
-            "Content-Disposition": f'inline; filename="{filename}"',
+            "Content-Disposition": _inline_content_disposition(filename),
             "Referrer-Policy": "no-referrer",
         },
     )
@@ -385,19 +397,22 @@ async def upload_audio(
             ) from exc
     options_dict = _validate_pipeline_options(raw_options)
 
-    # ── 1. Persist file & Verify container via ffprobe ────────────────────────
+    # Enforce per-user daily, concurrent, and storage quotas
+    user_id = current_user["user_id"]
+    await enforce_user_upload_quota(user_id)
+
+    # ── 1. Persist file & Verify header + container + optional ClamAV ─────────
     job_id = __import__("uuid").uuid4().__str__()
     max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
-    saved_path, file_hash = await save_upload(file, job_id, max_bytes=max_bytes)
-    original_filename = saved_path.name
     try:
+        saved_path, file_hash = await save_upload(file, job_id, max_bytes=max_bytes)
+        validate_media_magic_bytes(saved_path)
         validate_media_with_ffprobe(saved_path)
+        check_clamav_scan(saved_path)
     except HTTPException:
         shutil.rmtree(settings.UPLOAD_DIR / job_id, ignore_errors=True)
         raise
-
-    # ── 3. Duplicate detection (scoped per owner) ─────────────────────────────
-    user_id = current_user["user_id"]
+    original_filename = saved_path.name
     if not force:
         existing = await find_job_by_hash(file_hash, user_id=user_id)
         if existing:
@@ -436,17 +451,20 @@ async def import_url_audio(
     Download audio from remote YouTube, podcast, or direct web stream URL,
     register job, and trigger processing pipeline.
     """
+    user_id = current_user["user_id"]
+    await enforce_user_upload_quota(user_id)
+
     job_id = __import__("uuid").uuid4().__str__()
     max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
     try:
         saved_path, file_hash, derived_title = await save_remote_url(payload.url, job_id, max_bytes=max_bytes)
+        validate_media_magic_bytes(saved_path)
         validate_media_with_ffprobe(saved_path)
+        check_clamav_scan(saved_path)
     except HTTPException:
         shutil.rmtree(settings.UPLOAD_DIR / job_id, ignore_errors=True)
         raise
     original_filename = saved_path.name
-
-    user_id = current_user["user_id"]
     if not payload.force:
         existing = await find_job_by_hash(file_hash, user_id=user_id)
         if existing:
@@ -1052,6 +1070,7 @@ async def share_job(
     token = job.get("share_token")
     if not token:
         token = await create_share_token(job_id)
+        audit_log("share.created", user_id=current_user["user_id"], job_id=job_id)
 
     return {
         "status": "ok",
@@ -1068,6 +1087,7 @@ async def revoke_job_share(
     """Revoke the active public share token for an owned job."""
     await require_job_owner(job_id, current_user)
     await revoke_share_token(job_id)
+    audit_log("share.revoked", user_id=current_user["user_id"], job_id=job_id)
     return {"status": "ok", "message": "Share link revoked."}
 
 
@@ -1529,6 +1549,7 @@ async def create_user_api_key(
         scopes=list(payload.scopes),
         rate_limit_per_min=payload.rate_limit_per_min,
     )
+    audit_log("api_key.created", user_id=current_user["user_id"], key_id=record.get("key_id"), scopes=list(payload.scopes))
     return ApiKeyCreatedResponse(api_key=ApiKeyItem(**record), raw_key=raw_key)
 
 
@@ -1541,6 +1562,7 @@ async def revoke_user_api_key(
     ok = await revoke_api_key(current_user["user_id"], key_id)
     if not ok:
         raise HTTPException(status_code=404, detail="API key not found or already revoked.")
+    audit_log("api_key.revoked", user_id=current_user["user_id"], key_id=key_id)
     return {"status": "revoked", "key_id": key_id}
 
 

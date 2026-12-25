@@ -10,6 +10,7 @@ Also checks audio duration against the configured hard cap.
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from app.core.config import settings
@@ -47,6 +48,7 @@ def _get_duration(path: Path) -> float:
                 ],
                 capture_output=True,
                 text=True,
+                timeout=30,
                 check=True,
             )
             return float(result.stdout.strip())
@@ -55,7 +57,13 @@ def _get_duration(path: Path) -> float:
 
     # Fallback: parse Duration from ffmpeg -i output
     ffmpeg = _get_ffmpeg_exe()
-    result = subprocess.run([ffmpeg, "-i", str(path)], capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        [ffmpeg, "-i", str(path)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
     match = re.search(r"Duration:\s*(\d+):(\d+):(\d+\.\d+)", result.stderr)
     if match:
         hours, mins, secs = match.groups()
@@ -66,20 +74,9 @@ def _get_duration(path: Path) -> float:
 
 def normalize(input_path: Path, job_id: str) -> Path:
     """
-    Convert input audio to 16 kHz mono 16-bit PCM WAV.
-
-    Args:
-        input_path: Path to the original uploaded audio file.
-        job_id:     Used to determine the output path.
-
-    Returns:
-        Path to the normalised WAV file.
-
-    Raises:
-        AudioTooLongError: If duration exceeds settings.MAX_DURATION_S.
-        subprocess.CalledProcessError: If ffmpeg or ffprobe fails.
+    Convert input audio to 16 kHz mono 16-bit PCM WAV inside a per-job temporary staging dir.
+    Enforces duration cap, subprocess timeout, and thread limits.
     """
-    # ── Duration check ────────────────────────────────────────────────────────
     duration = _get_duration(input_path)
     if duration > settings.MAX_DURATION_S:
         raise AudioTooLongError(
@@ -87,23 +84,29 @@ def normalize(input_path: Path, job_id: str) -> Path:
             f"{settings.MAX_DURATION_S}s ({settings.MAX_DURATION_S // 3600}h) limit."
         )
 
-    # ── Normalise ─────────────────────────────────────────────────────────────
     output_path = get_normalized_path(job_id)
     ffmpeg_exe = _get_ffmpeg_exe()
+    timeout_s = max(30, int(settings.FFMPEG_TIMEOUT_S))
+    threads = max(1, int(settings.FFMPEG_THREADS))
 
-    subprocess.run(
-        [
-            ffmpeg_exe,
-            "-y",                    # overwrite if exists
-            "-i", str(input_path),
-            "-ac", "1",              # mono
-            "-ar", "16000",          # 16 kHz sample rate (Whisper's native rate)
-            "-sample_fmt", "s16",    # 16-bit PCM
-            "-vn",                   # strip video streams (e.g. mp4 with cover art)
-            str(output_path),
-        ],
-        capture_output=True,
-        check=True,
-    )
+    with tempfile.TemporaryDirectory(prefix=f"echotag_norm_{job_id[:16]}_") as tmp_dir:
+        staged_out = Path(tmp_dir) / "normalized.wav"
+        subprocess.run(
+            [
+                ffmpeg_exe,
+                "-y",
+                "-threads", str(threads),
+                "-i", str(input_path),
+                "-ac", "1",
+                "-ar", "16000",
+                "-sample_fmt", "s16",
+                "-vn",
+                str(staged_out),
+            ],
+            capture_output=True,
+            timeout=timeout_s,
+            check=True,
+        )
+        shutil.move(str(staged_out), str(output_path))
 
     return output_path

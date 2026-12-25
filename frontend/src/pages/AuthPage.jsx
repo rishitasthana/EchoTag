@@ -164,7 +164,7 @@ export default function AuthPage() {
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Maya Lin"
+                    placeholder="e.g. Priya Nair"
                     className="w-full h-11 pl-10 pr-4 rounded-xl bg-surface-container-high text-on-surface text-sm border border-outline-variant/30 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary transition-all font-body"
                     required={isSignUp}
                   />

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, type RefObject } from 'react'
-import { getSharedAudioUrl, getStreamMediaUrl } from '../api/client'
+import { getAccessToken, getSharedAudioUrl, getStreamMediaUrl } from '../api/client'
 
 interface PendingRestore {
   time: number
@@ -50,6 +50,7 @@ export function useStreamMediaSrc({
 
   const mintAndSchedule = useCallback(
     async (targetJobId: string, captureCurrent = false, overrideTime?: number, overridePlay?: boolean) => {
+      if (!getAccessToken()) return
       const el = mediaRef.current
       if (captureCurrent && el) {
         pendingRestoreRef.current = {

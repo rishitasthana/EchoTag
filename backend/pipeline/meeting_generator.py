@@ -20,7 +20,9 @@ from pipeline.lens_common import (
     chapter_transcript_slice,
     effective_chapters,
     fmt_time,
+    frame_untrusted_data,
     get_recording_duration,
+    sanitize_untrusted_for_prompt,
 )
 from pipeline.lens_schemas import (
     ChapterMeetingBatchModel,
@@ -157,16 +159,20 @@ def _llm_meeting_for_chapter(
     if not excerpt:
         return None, "local"
 
+    safe_title = sanitize_untrusted_for_prompt(title, max_chars=200)
+    safe_ch_title = sanitize_untrusted_for_prompt(ch_title, max_chars=200)
+    framed_excerpt = frame_untrusted_data("meeting_transcript", excerpt, max_chars=4500)
+
     prompt = (
-        f"Extract meeting intelligence for ONE agenda section of '{title}'.\n"
-        f"Chapter ID: {cid} | Topic: {ch_title} | Window: {c_start}s to {c_end}s.\n"
+        f"Extract meeting intelligence for ONE agenda section of '{safe_title}'.\n"
+        f"Chapter ID: {cid} | Topic: {safe_ch_title} | Window: {c_start}s to {c_end}s.\n"
         "Only extract due_date if explicitly mentioned, otherwise set due_date to null. No emojis.\n\n"
-        f"Transcript excerpt:\n{excerpt}\n\n"
+        f"{framed_excerpt}\n\n"
         "Return strict JSON:\n"
         "{\n"
         f'  "decisions": [{{"id": "dec-{cid}-0", "decision": "...", "chapter_id": "{cid}", "start": {c_start}, "end": {c_end}, "speaker": "Host"}}],\n'
         f'  "action_items": [{{"id": "act-{cid}-0", "task": "...", "owner": "Name", "due_date": null, "completed": false, "done": false, "chapter_id": "{cid}", "start": {c_start}, "end": {c_end}}}],\n'
-        f'  "follow_ups": [{{"id": "fu-{cid}-0", "topic": "{ch_title}", "details": "...", "chapter_id": "{cid}", "start": {c_start}, "end": {c_end}}}],\n'
+        f'  "follow_ups": [{{"id": "fu-{cid}-0", "topic": "{safe_ch_title}", "details": "...", "chapter_id": "{cid}", "start": {c_start}, "end": {c_end}}}],\n'
         '  "minutes_paragraph": "Concise paragraph summarizing this agenda section."\n'
         "}"
     )

@@ -49,10 +49,20 @@ class Settings(BaseSettings):
     # Minimum silence stretch (seconds) to flag as "dead air".
     MIN_SILENCE_DURATION_S: float = 2.0
 
-    # ── Upload Guards ─────────────────────────────────────────────────────────
+    # ── Upload Guards & Quotas ─────────────────────────────────────────────────
     MAX_UPLOAD_SIZE_MB: int = 500
     # Hard ceiling on audio duration. Files beyond this get an explicit error.
     MAX_DURATION_S: int = 7200  # 2 hours
+    USER_MAX_JOBS_PER_DAY: int = 100
+    USER_MAX_CONCURRENT_JOBS: int = 5
+    USER_MAX_STORAGE_MB: int = 2048
+    FFMPEG_TIMEOUT_S: int = 300
+    FFMPEG_THREADS: int = 2
+    ENABLE_CLAMAV: bool = False
+    CLAMAV_HOST: str = "127.0.0.1"
+    CLAMAV_PORT: int = 3310
+    MAX_ARCHIVE_ENTRIES: int = 50
+    MAX_ARCHIVE_UNCOMPRESSED_MB: int = 100
 
     # ── Highlight Clip ────────────────────────────────────────────────────────
     # Maximum duration for the auto-generated highlight clip (seconds).

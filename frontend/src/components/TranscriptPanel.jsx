@@ -163,7 +163,7 @@ export default function TranscriptPanel({
               value={newSpeakerName}
               onChange={(e) => setNewSpeakerName(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleSaveRename(e)}
-              placeholder="e.g. Prof. Rao, Maya, Host"
+              placeholder="e.g. Prof. Rao, Dr. Nair, Host"
               className="bg-surface-container-lowest text-xs text-on-surface px-3 py-1.5 rounded-lg border border-primary/50 outline-none flex-1 max-w-xs focus:ring-1 focus:ring-primary"
               autoFocus
             />

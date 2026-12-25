@@ -768,9 +768,9 @@ export default function UploadPage() {
                       showToast('Could not load demo account')
                     }
                   }}
-                  className="flex-1 sm:flex-initial px-3.5 py-2 rounded-full bg-secondary-container text-on-secondary-container hover:bg-secondary hover:text-on-secondary border border-secondary/40 text-xs font-bold transition-all active:scale-95 flex items-center justify-center gap-1.5 shadow-sm"
+                  className="flex-1 sm:flex-initial px-3.5 py-2 rounded-full bg-secondary text-on-secondary hover:bg-secondary/90 border border-secondary/40 text-xs font-bold transition-all active:scale-95 flex items-center justify-center gap-1.5 shadow-sm"
                 >
-                  <span className="material-symbols-outlined text-[16px]">bolt</span>
+                  <span aria-hidden="true" className="material-symbols-outlined text-[16px]">bolt</span>
                   Try demo account
                 </button>
                 <button
@@ -1508,10 +1508,12 @@ export default function UploadPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
               {/* Model Selector */}
               <div className="flex flex-col gap-1">
-                <label className="font-label-sm text-label-sm text-on-surface-variant">
+                <label htmlFor="whisper-model-select" className="font-label-sm text-label-sm text-on-surface-variant">
                   Whisper ASR Model
                 </label>
                 <select
+                  id="whisper-model-select"
+                  aria-label="Whisper ASR Model"
                   value={whisperModel}
                   onChange={(e) => setWhisperModel(e.target.value)}
                   className="h-10 px-3 rounded-lg bg-surface-container-high border border-outline-variant/30 text-on-surface font-body-sm text-body-sm focus:outline-none focus:ring-1 focus:ring-primary"
@@ -1524,10 +1526,11 @@ export default function UploadPage() {
 
               {/* Output Lens Selector */}
               <div className="flex flex-col gap-1">
-                <label className="font-label-sm text-label-sm text-on-surface-variant">
+                <label htmlFor="output-lens-select" className="font-label-sm text-label-sm text-on-surface-variant">
                   Output Lens
                 </label>
                 <select
+                  id="output-lens-select"
                   aria-label="Output lens"
                   value={outputLens}
                   onChange={(e) => setOutputLens(e.target.value)}
@@ -1593,6 +1596,8 @@ export default function UploadPage() {
                 </div>
                 <input
                   type="checkbox"
+                  id="opt-translate-english"
+                  aria-label="Translate to English"
                   checked={translateToEnglish}
                   onChange={(e) => setTranslateToEnglish(e.target.checked)}
                   className="w-5 h-5 accent-secondary cursor-pointer"
@@ -1611,6 +1616,8 @@ export default function UploadPage() {
                 </div>
                 <input
                   type="checkbox"
+                  id="opt-speaker-turns"
+                  aria-label="Speaker turns"
                   checked={enableDiarization}
                   onChange={(e) => setEnableDiarization(e.target.checked)}
                   className="w-5 h-5 accent-secondary cursor-pointer"
@@ -1634,6 +1641,8 @@ export default function UploadPage() {
                 </div>
                 <input
                   type="checkbox"
+                  id="opt-neural-diarization"
+                  aria-label="Neural Diarization"
                   checked={enableNeuralDiarization}
                   onChange={(e) => setEnableNeuralDiarization(e.target.checked)}
                   className="w-5 h-5 accent-secondary cursor-pointer"
@@ -1652,6 +1661,8 @@ export default function UploadPage() {
                 </div>
                 <input
                   type="checkbox"
+                  id="opt-semantic-chaptering"
+                  aria-label="TextTiling Semantic Chaptering"
                   checked={enableChaptering}
                   onChange={(e) => setEnableChaptering(e.target.checked)}
                   className="w-5 h-5 accent-secondary cursor-pointer"
@@ -1670,6 +1681,8 @@ export default function UploadPage() {
                 </div>
                 <input
                   type="checkbox"
+                  id="opt-filler-analysis"
+                  aria-label="Filler Word Analysis"
                   checked={enableFillers}
                   onChange={(e) => setEnableFillers(e.target.checked)}
                   className="w-5 h-5 accent-secondary cursor-pointer"

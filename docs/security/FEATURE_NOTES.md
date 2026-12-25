@@ -41,3 +41,20 @@ Per project security-by-default rules, each capability and authentication change
 
 ### 5. Production Container Hardening (`docker-compose.prod.yml`)
 - **Controls**: Pinned base image digests (`node:20-alpine@sha256:...`, `nginx:1.27-alpine@sha256:...`, `python:3.11-slim@sha256:...`); non-root `echotag` / `nginx` runtime users; `read_only: true` root filesystem with scoped `tmpfs`; `cap_drop: [ALL]`, `no-new-privileges:true`, CPU/memory/`pids_limit`; separated `frontend`/`backend`/`data` Docker networks; MongoDB/Redis authentication enabled with zero host-published database ports.
+
+---
+
+## Phase 3 (`S5`) — Outbound LLM Prompt Isolation & Output Sanitization
+
+- **Who can access**: Optional cloud LLM upgrades (`GEMINI_API_KEY` / `OPENAI_API_KEY`) invoked only by authenticated lens generation (`study`, `meeting`, `podcast`, summary variants) and grounded Q&A (`qa_engine.py`).
+- **Controls & Limits**:
+  - Untrusted transcripts, titles, questions, and excerpts are sanitized (`sanitize_untrusted_for_prompt` strips control characters and neutralizes `</untrusted_data>` tags) and wrapped in explicit `<untrusted_data label="...">...</untrusted_data>` blocks via `frame_untrusted_data`.
+  - Gemini (`systemInstruction` + `tools: []`) and OpenAI (`role: "system"` + zero tools) enforce strict instruction/data separation.
+  - All outbound LLM strings pass through `sanitize_llm_text` / `sanitize_llm_payload`, stripping markdown image exfiltration payloads (`![...](...)`), external/javascript/data links, unsafe HTML tags (`<script>`, `<iframe>`, `<img>`, `<svg>`), and raw URLs before Pydantic schema validation and response delivery.
+
+---
+
+## Phase 8 — Structured JSON Audit Logging & Supply-Chain Controls
+
+- **Audit Trail (`backend/app/core/logging_config.py`)**: `audit_log()` emits single-line JSON records (`ts`, `level`, `event`, `outcome`, `user_id`, `ip`, redacted fields) to `echotag.audit` for signup, login success/failure, lockout, refresh rejection, logout-all, TOTP enable/disable, API key create/revoke, share create/revoke, magic-byte/quota upload rejections, and SSRF blocks. Sensitive field keys (`password`, `token`, `raw_key`, `secret`, etc.) are automatically masked.
+- **Supply Chain**: `.github/dependabot.yml` covers `pip`, `npm`, `docker`, and `github-actions`; `.github/workflows/ci.yml` runs `scripts/security_scan.py` (`bandit`, `pip-audit`, `npm audit`).

@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback, type ReactNode } from 'react'
 import {
   clearAccessToken,
   demoLogin,
+  getAccessToken,
+  getCsrfTokenFromCookie,
   loginUser,
   logoutAllSessions,
   logoutUser,
@@ -34,6 +36,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     scrubLegacyAuthStorage()
     let active = true
     async function restoreSession(): Promise<void> {
+      const hasCsrfCookie = Boolean(getCsrfTokenFromCookie())
+      const online = typeof navigator === 'undefined' || navigator.onLine !== false
+      if (!hasCsrfCookie || !online) {
+        clearAccessToken()
+        setToken(null)
+        setUser(null)
+        if (active) setIsLoading(false)
+        return
+      }
       try {
         const refreshed = await refreshSession()
         if (!active) return
@@ -51,8 +62,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
     void restoreSession()
+    const handleOnline = () => {
+      if (!getAccessToken() && Boolean(getCsrfTokenFromCookie())) {
+        void restoreSession()
+      }
+    }
+    window.addEventListener('online', handleOnline)
     return () => {
       active = false
+      window.removeEventListener('online', handleOnline)
     }
   }, [])
 
@@ -97,12 +115,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const logout = useCallback(async (): Promise<void> => {
+    clearLocalAuthState()
     try {
       await logoutUser()
     } catch {
       // Clear local session state even if network call fails
     }
-    clearLocalAuthState()
   }, [clearLocalAuthState])
 
   const logoutEverywhere = useCallback(async (): Promise<void> => {
@@ -140,5 +158,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     updateProfileName,
   }
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+  return (
+    <AuthContext.Provider value={value}>
+      {isLoading ? <div className="min-h-screen bg-surface" aria-busy="true" /> : children}
+    </AuthContext.Provider>
+  )
 }

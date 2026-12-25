@@ -20,7 +20,9 @@ from pipeline.lens_common import (
     effective_chapters,
     extract_salient_terms,
     fmt_time,
+    frame_untrusted_data,
     get_recording_duration,
+    sanitize_untrusted_for_prompt,
     split_sentences_clean,
 )
 from pipeline.lens_schemas import (
@@ -271,12 +273,16 @@ def _generate_chapter_with_llm(
     if not excerpt:
         return None, "local"
 
+    safe_title = sanitize_untrusted_for_prompt(title, max_chars=200)
+    safe_ch_title = sanitize_untrusted_for_prompt(ch_title, max_chars=200)
+    framed_excerpt = frame_untrusted_data("chapter_transcript", excerpt, max_chars=4500)
+
     prompt = (
-        f"You are creating interactive study material for ONE chapter of '{title}'.\n"
-        f"Chapter ID: {chapter_id} | Title: {ch_title} | Start: {c_start}s | End: {c_end}s | Recording max duration: {max_duration}s\n"
+        f"You are creating interactive study material for ONE chapter of '{safe_title}'.\n"
+        f"Chapter ID: {chapter_id} | Title: {safe_ch_title} | Start: {c_start}s | End: {c_end}s | Recording max duration: {max_duration}s\n"
         f"Do NOT include emojis. Every MCQ MUST have strictly 4 non-empty options, correct_index in [0..3], "
         f"non-empty explanation, and timestamp between {c_start} and {max(c_end, c_start)}.\n\n"
-        f"Chapter transcript:\n{excerpt}\n\n"
+        f"{framed_excerpt}\n\n"
         "Return strict JSON matching:\n"
         "{\n"
         '  "simple_explanation": "Plain English explanation of this chapter",\n'
@@ -285,7 +291,7 @@ def _generate_chapter_with_llm(
         '  "key_terms": [{"term": "...", "definition": "..."}],\n'
         f'  "cue_cards": [{{"id": "card-{chapter_id}-0", "front": "...", "back": "...", "hint": "...", "chapter_id": "{chapter_id}", "start": {c_start}, "end": {c_end}, "timestamp": {c_start}, "speaker": "Host"}}],\n'
         f'  "mcq_questions": [{{"id": "mcq-{chapter_id}-0", "question": "...", "options": ["opt1","opt2","opt3","opt4"], "correct_index": 0, "explanation": "...", "chapter_id": "{chapter_id}", "start": {c_start}, "end": {c_end}, "timestamp": {c_start}}}],\n'
-        f'  "qa_pairs": [{{"id": "qa-{chapter_id}-0", "question": "...", "answer": "...", "chapter_id": "{chapter_id}", "start": {c_start}, "end": {c_end}, "timestamp": {c_start}, "time_formatted": "{fmt_time(c_start)}", "topic": "{ch_title}"}}]\n'
+        f'  "qa_pairs": [{{"id": "qa-{chapter_id}-0", "question": "...", "answer": "...", "chapter_id": "{chapter_id}", "start": {c_start}, "end": {c_end}, "timestamp": {c_start}, "time_formatted": "{fmt_time(c_start)}", "topic": "{safe_ch_title}"}}]\n'
         "}"
     )
 

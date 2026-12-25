@@ -145,20 +145,22 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
           {/* Right Action Icons */}
           <div className="flex items-center gap-1 sm:gap-2">
             <button
-              aria-label="Search"
+              type="button"
               onClick={() => navigate('/explore')}
               className="w-11 h-11 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
             >
-              <span className="material-symbols-outlined text-[22px]">search</span>
+              <span className="sr-only">Search</span>
+              <span aria-hidden="true" className="material-symbols-outlined text-[22px]">search</span>
             </button>
             {/* Notification Bell with Event Inbox */}
             <div className="relative" ref={notifsRef}>
               <button
-                aria-label="Notifications"
+                type="button"
                 onClick={() => setNotifsOpen((prev) => !prev)}
                 className="w-11 h-11 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors relative"
               >
-                <span className="material-symbols-outlined text-[22px]">notifications</span>
+                <span className="sr-only">Notifications</span>
+                <span aria-hidden="true" className="material-symbols-outlined text-[22px]">notifications</span>
                 {unreadCount > 0 ? (
                   <span className="absolute top-2 right-2 min-w-[16px] h-4 px-1 rounded-full bg-secondary text-surface text-[10px] font-bold flex items-center justify-center shadow-[0_0_8px_rgba(83,224,118,0.8)]">
                     {unreadCount}
@@ -204,13 +206,11 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
                               navigate(n.link)
                             }
                           }}
-                          className={`p-2.5 rounded-xl transition-colors flex items-start gap-2.5 text-left ${
-                            n.read ? 'bg-surface-container/40' : 'bg-surface-container border border-primary/20'
-                          } ${n.link ? 'cursor-pointer hover:bg-surface-container-high' : ''}`}
+                          className={`p-2.5 rounded-xl transition-colors flex items-start gap-2.5 text-left ${n.read ? 'bg-surface-container/40' : 'bg-surface-container border border-primary/20'
+                            } ${n.link ? 'cursor-pointer hover:bg-surface-container-high' : ''}`}
                         >
-                          <span className={`material-symbols-outlined text-[18px] shrink-0 mt-0.5 ${
-                            n.type === 'done' ? 'text-secondary' : n.type === 'failed' ? 'text-red-400' : 'text-primary'
-                          }`}>
+                          <span className={`material-symbols-outlined text-[18px] shrink-0 mt-0.5 ${n.type === 'done' ? 'text-secondary' : n.type === 'failed' ? 'text-red-400' : 'text-primary'
+                            }`}>
                             {n.type === 'done' ? 'check_circle' : n.type === 'failed' ? 'error' : 'info'}
                           </span>
                           <div className="flex flex-col min-w-0 flex-1">
@@ -232,19 +232,27 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
               )}
             </div>
             {isAuthenticated ? (
-              <div className="relative" ref={profileMenuRef}>
+              <div className="relative flex items-center gap-1.5" ref={profileMenuRef}>
                 <button
+                  type="button"
                   aria-label="User Profile"
                   onClick={() => setProfileMenuOpen(!profileMenuOpen)}
-                  className="flex items-center gap-2 p-1 rounded-full hover:bg-surface-container transition-all group"
+                  className="flex items-center justify-center w-9 h-9 rounded-full bg-primary/20 border border-primary/40 text-primary hover:border-primary transition-all"
+                  title={user?.name || 'User Profile'}
                 >
-                  <div className="w-8 h-8 rounded-full bg-primary/20 border border-primary/40 flex items-center justify-center text-primary font-bold text-xs group-hover:border-primary transition-all">
-                    {(user?.name || 'Alex').slice(0, 2).toUpperCase()}
-                  </div>
-                  <span className="hidden sm:inline font-body-sm text-xs font-semibold text-on-surface truncate max-w-[100px]">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="w-5 h-5 fill-current">
+                    <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProfileMenuOpen(!profileMenuOpen)}
+                  className="hidden sm:flex items-center gap-1 px-1.5 py-1 rounded-full hover:bg-surface-container transition-all text-xs font-semibold text-on-surface"
+                >
+                  <span className="truncate max-w-[100px]">
                     {user?.name?.split(' ')[0] || 'Account'}
                   </span>
-                  <span className="material-symbols-outlined text-[16px] text-on-surface-variant hidden sm:inline">
+                  <span aria-hidden="true" className="material-symbols-outlined text-[16px] text-on-surface-variant">
                     expand_more
                   </span>
                 </button>
@@ -371,10 +379,10 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
                       showToast('Could not load demo account')
                     }
                   }}
-                  className="flex px-2.5 sm:px-3 py-1.5 rounded-full bg-secondary-container/90 hover:bg-secondary-container text-on-secondary-container border border-secondary/30 text-xs font-bold transition-all active:scale-95 items-center gap-1 shadow-sm"
+                  className="flex px-2.5 sm:px-3 py-1.5 rounded-full bg-secondary hover:bg-secondary/90 text-on-secondary border border-secondary/40 text-xs font-bold transition-all active:scale-95 items-center gap-1 shadow-sm"
                   title="One-click demo login"
                 >
-                  <span className="material-symbols-outlined text-[15px] text-secondary">bolt</span>
+                  <span aria-hidden="true" className="material-symbols-outlined text-[15px] text-on-secondary">bolt</span>
                   <span className="hidden sm:inline">Try demo account</span>
                   <span className="sm:hidden">Demo</span>
                 </button>
@@ -460,18 +468,20 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
               {/* Controls */}
               <div className="flex items-center gap-2 flex-shrink-0">
                 <button
-                  aria-label="Inspect Full Studio"
+                  type="button"
                   onClick={() => navigate(`/player/${currentJobId}`)}
                   className="w-9 h-9 flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors"
                 >
-                  <span className="material-symbols-outlined text-[20px]">auto_awesome</span>
+                  <span className="sr-only">Inspect Full Studio</span>
+                  <span aria-hidden="true" className="material-symbols-outlined text-[20px]">auto_awesome</span>
                 </button>
                 <button
-                  aria-label={isPlaying ? 'Pause' : 'Play'}
+                  type="button"
                   onClick={togglePlay}
                   className="w-11 h-11 flex items-center justify-center rounded-full bg-secondary text-on-secondary shadow-[0_0_16px_rgba(83,224,118,0.4)] hover:scale-105 active:scale-95 transition-transform"
                 >
-                  <span className="material-symbols-outlined text-[24px]">
+                  <span className="sr-only">{isPlaying ? 'Pause' : 'Play'}</span>
+                  <span aria-hidden="true" className="material-symbols-outlined text-[24px]">
                     {isPlaying ? 'pause' : 'play_arrow'}
                   </span>
                 </button>
@@ -497,9 +507,8 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
           {/* Home */}
           <Link
             to="/"
-            className={`flex flex-col items-center justify-center min-w-[54px] min-h-[48px] gap-0.5 transition-colors no-underline ${
-              currentPath === '/' ? 'text-secondary font-bold' : 'text-on-surface-variant hover:text-on-surface'
-            }`}
+            className={`flex flex-col items-center justify-center min-w-[54px] min-h-[48px] gap-0.5 transition-colors no-underline ${currentPath === '/' ? 'text-secondary font-bold' : 'text-on-surface-variant hover:text-on-surface'
+              }`}
           >
             <span className="material-symbols-outlined text-[22px]">home</span>
             <span className="font-label-sm text-label-sm tracking-tight">Home</span>
@@ -508,9 +517,8 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
           {/* Explore */}
           <Link
             to="/explore"
-            className={`flex flex-col items-center justify-center min-w-[54px] min-h-[48px] gap-0.5 transition-colors no-underline ${
-              currentPath === '/explore' ? 'text-secondary font-bold' : 'text-on-surface-variant hover:text-on-surface'
-            }`}
+            className={`flex flex-col items-center justify-center min-w-[54px] min-h-[48px] gap-0.5 transition-colors no-underline ${currentPath === '/explore' ? 'text-secondary font-bold' : 'text-on-surface-variant hover:text-on-surface'
+              }`}
           >
             <span className="material-symbols-outlined text-[22px]">explore</span>
             <span className="font-label-sm text-label-sm tracking-tight">Explore</span>
@@ -533,9 +541,8 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
               if (currentJobId) navigate(`/player/${currentJobId}`)
               else navigate('/explore')
             }}
-            className={`flex flex-col items-center justify-center min-w-[54px] min-h-[48px] gap-0.5 transition-colors ${
-              currentPath.startsWith('/player') ? 'text-secondary font-bold' : 'text-on-surface-variant hover:text-on-surface'
-            }`}
+            className={`flex flex-col items-center justify-center min-w-[54px] min-h-[48px] gap-0.5 transition-colors ${currentPath.startsWith('/player') ? 'text-secondary font-bold' : 'text-on-surface-variant hover:text-on-surface'
+              }`}
           >
             <span className="material-symbols-outlined text-[22px]">equalizer</span>
             <span className="font-label-sm text-label-sm tracking-tight">Studio</span>
@@ -545,9 +552,8 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
 
       {/* ── Toast Notification ─────────────────────────────────── */}
       <div
-        className={`fixed top-20 inset-x-4 z-50 transition-all duration-300 pointer-events-none flex justify-center ${
-          toastMessage ? 'transform translate-y-0 opacity-100' : 'transform -translate-y-24 opacity-0'
-        }`}
+        className={`fixed top-20 inset-x-4 z-50 transition-all duration-300 pointer-events-none flex justify-center ${toastMessage ? 'transform translate-y-0 opacity-100' : 'transform -translate-y-24 opacity-0'
+          }`}
       >
         <div className="px-4 py-2 rounded-full bg-surface-container-highest shadow-[0_8px_24px_rgba(0,0,0,0.85)] border border-outline-variant/30 flex items-center gap-2">
           <span className="material-symbols-outlined text-secondary text-[18px]">check_circle</span>

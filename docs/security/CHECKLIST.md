@@ -17,7 +17,7 @@ Tracks compliance against **OWASP API Security Top 10 (2023)** and **OWASP ASVS 
 | **API7:2023** | Server Side Request Forgery (SSRF) | **Done** | `validate_safe_remote_url` blocks non-http(s), localhost, private/loopback/link-local/reserved IPs, and DNS-rebinding/redirects on `/import-url`, `/webhooks`, `/subscriptions`. Verified by 15+ vectors in `verification/checks_security.py` (`SEC-SSRF`). |
 | **API8:2023** | Security Misconfiguration | **Done** | Strict CSP (`default-src 'self'`, zero `'unsafe-inline'`, zero third-party CDNs), `Permissions-Policy`, `HSTS` (prod), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `COOP`/`CORP`, CORS allowlist, production weak-`JWT_SECRET` startup refusal, non-root `docker-compose.prod.yml`. |
 | **API9:2023** | Improper Inventory Management | **Done** | Versioned `/api/v1` router, OpenAPI schema audited against isolation tests (`SEC-ISOLATION-OPENAPI`), documented public allowlist (`SEC-PUBLIC-ALLOWLIST`). |
-| **API10:2023** | Unsafe Consumption of APIs | **Partial** | SSRF checks + size/redirect caps on remote URLs and RSS feeds (`max_redirects=5`); outbound LLM prompt isolation & output sanitization hardened further in Phase 3 (`S5`). |
+| **API10:2023** | Unsafe Consumption of APIs | **Done** | SSRF checks + size/redirect caps on remote URLs and RSS feeds (`max_redirects=5`); outbound LLM system/data delimiter framing (`<untrusted_data>`), `tools=[]`, Pydantic validation, and markdown-image/URL/HTML output sanitization (`lens_common.py`, `qa_engine.py`, `summary_variants.py`). |
 
 ---
 
@@ -31,6 +31,6 @@ Tracks compliance against **OWASP API Security Top 10 (2023)** and **OWASP ASVS 
 | **V4 Access Control** | Default-deny router dependency, uniform `404` on non-owned objects | **Done** | `backend/app/api/v1/routes.py`, `backend/app/api/v1/auth.py`, `test_phase1_security_foundation.py` |
 | **V5 Validation & Sanitization** | Pydantic v2 `extra="forbid"`, strict types rejecting NoSQL dict operators, magic bytes + `ffprobe`, zip limits | **Done** | `backend/app/api/v1/schemas.py`, `backend/app/core/storage.py` |
 | **V6 Cryptography** | `secrets` >=128 bits, SHA-256 hashed API/refresh/stream tokens, constant-time `hmac.compare_digest` | **Done** | `backend/app/core/security.py`, `backend/app/models/*.py` |
-| **V7 Logging & Errors** | Query-string token redaction in uvicorn & nginx logs, generic 503/500 responses with no stack traces | **Done** | `backend/app/core/logging_config.py`, `frontend/nginx.conf`, Phase 8 structured JSON audit |
+| **V7 Logging & Errors** | Query-string token redaction in uvicorn & nginx logs, generic 503/500 responses with no stack traces, structured JSON audit logging | **Done** | `backend/app/core/logging_config.py` (`audit_log`), `frontend/nginx.conf` |
 | **V12 Files & Resources** | UUID filenames outside webroot, `nosniff`, per-job isolated temp dirs, non-root containers | **Done** | `backend/app/core/storage.py`, `Dockerfile`, `docker-compose.prod.yml` |
 | **V13/V14 Config & Deps** | Production startup secret check, strict CSP with self-hosted fonts, automated `scripts/security_scan.py` | **Done** | `backend/app/main.py`, `frontend/public/fonts/`, `scripts/security_scan.py` |

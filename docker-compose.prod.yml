@@ -1,0 +1,204 @@
+# ============================================================
+# EchoTag — Hardened Production Docker Compose Specification
+# ============================================================
+# Security controls enforced:
+#   - Non-root execution (`echotag` / `nginx`), read-only rootfs on app containers
+#   - `cap_drop: [ALL]` and `no-new-privileges:true`
+#   - Resource caps (memory, CPU, pids_limit) + container healthchecks
+#   - MongoDB & Redis require authentication and sit ONLY on internal `data_net`
+#   - No database or worker ports exposed to the host
+#   - Required secrets injected strictly via runtime environment (`:?` fails fast if unset)
+
+services:
+  mongodb:
+    image: mongo:7@sha256:1f995ad6fdb93244a1addab1b58f934a0bc2f5643c38e02f5e9d7f0c7d227a7b
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:?Set MONGO_ROOT_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD}
+      MONGO_INITDB_DATABASE: ${MONGO_DB_NAME:-echotag}
+    volumes:
+      - echotag_prod_mongo:/data/db
+    networks:
+      - data_net
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    cpus: "2.0"
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval 'db.adminCommand(\"ping\")'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine@sha256:efc27681bf81e6ed55cb581718b7818c6c04c39b1f9aa40854edd3ea2241b6ed
+    restart: unless-stopped
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+    volumes:
+      - echotag_prod_redis:/data
+    networks:
+      - data_net
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: "1.0"
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
+    environment:
+      ENVIRONMENT: production
+      JWT_SECRET: ${JWT_SECRET:?Set >=32-char random JWT_SECRET}
+      INTEGRATIONS_SECRET: ${INTEGRATIONS_SECRET:?Set INTEGRATIONS_SECRET}
+      MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/${MONGO_DB_NAME:-echotag}?authSource=admin
+      MONGO_DB_NAME: ${MONGO_DB_NAME:-echotag}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      UPLOAD_DIR: /app/uploads
+      CORS_ORIGINS: ${CORS_ORIGINS:-["https://echotag.example"]}
+      WHISPER_MODEL_SIZE: ${WHISPER_MODEL_SIZE:-small}
+      LIVE_WHISPER_MODEL_SIZE: ${LIVE_WHISPER_MODEL_SIZE:-tiny}
+      WHISPER_DEVICE: cpu
+      WHISPER_COMPUTE_TYPE: int8
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    volumes:
+      - echotag_prod_uploads:/app/uploads
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 4g
+    cpus: "2.0"
+    pids_limit: 256
+    networks:
+      - backend_net
+      - data_net
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["celery", "-A", "app.worker.celery_app", "worker", "--pool=solo", "--loglevel=info"]
+    environment:
+      ENVIRONMENT: production
+      JWT_SECRET: ${JWT_SECRET:?Set >=32-char random JWT_SECRET}
+      INTEGRATIONS_SECRET: ${INTEGRATIONS_SECRET:?Set INTEGRATIONS_SECRET}
+      MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/${MONGO_DB_NAME:-echotag}?authSource=admin
+      MONGO_DB_NAME: ${MONGO_DB_NAME:-echotag}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      UPLOAD_DIR: /app/uploads
+      WHISPER_MODEL_SIZE: ${WHISPER_MODEL_SIZE:-small}
+      WHISPER_DEVICE: cpu
+      WHISPER_COMPUTE_TYPE: int8
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    volumes:
+      - echotag_prod_uploads:/app/uploads
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=1024m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 6g
+    cpus: "4.0"
+    pids_limit: 256
+    networks:
+      - data_net
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.worker.celery_app inspect ping -d celery@$$HOSTNAME --timeout=5"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+      - /var/cache/nginx:rw,noexec,nosuid,size=64m
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: "0.5"
+    pids_limit: 128
+    networks:
+      - frontend_net
+      - backend_net
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+networks:
+  frontend_net:
+    driver: bridge
+  backend_net:
+    driver: bridge
+  data_net:
+    driver: bridge
+    internal: true
+
+volumes:
+  echotag_prod_mongo:
+  echotag_prod_redis:
+  echotag_prod_uploads:

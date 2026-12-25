@@ -210,44 +210,26 @@ def ask_recording(
     from app.core.config import settings
     if settings.GEMINI_API_KEY or settings.OPENAI_API_KEY:
         try:
-            import httpx
+            from pipeline.lens_common import (
+                call_cloud_llm,
+                frame_untrusted_data,
+                sanitize_llm_text,
+            )
+
             context_block = "\n".join(
                 f"[{c['time_formatted']}] {c['speaker']}: {c['snippet']}" for c in citations
             )
             prompt = (
-                f"Answer the user question clearly and accurately in plain English without emojis, "
-                f"strictly grounded in these transcript excerpts. Cite timestamps like [MM:SS].\n"
-                f"Question: {question}\nExcerpts:\n{context_block}"
+                "Answer the user question clearly and accurately in plain English without emojis, "
+                "strictly grounded in the transcript excerpts inside <untrusted_data>. Cite timestamps like [MM:SS].\n\n"
+                f"{frame_untrusted_data('question', question, max_chars=500)}\n\n"
+                f"{frame_untrusted_data('excerpts', context_block, max_chars=4000)}"
             )
-            if settings.GEMINI_API_KEY:
-                url = (
-                    f"https://generativelanguage.googleapis.com/v1beta/models/"
-                    f"{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
-                )
-                r = httpx.post(
-                    url,
-                    json={"contents": [{"parts": [{"text": prompt}]}]},
-                    timeout=20.0,
-                )
-                if r.status_code == 200:
-                    llm_ans = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-                    if llm_ans:
-                        grounded_answer = llm_ans
-            elif settings.OPENAI_API_KEY:
-                r = httpx.post(
-                    "https://api.openai.com/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {settings.OPENAI_API_KEY}"},
-                    json={
-                        "model": settings.OPENAI_MODEL,
-                        "messages": [{"role": "user", "content": prompt}],
-                        "temperature": 0.2,
-                    },
-                    timeout=20.0,
-                )
-                if r.status_code == 200:
-                    llm_ans = r.json()["choices"][0]["message"]["content"].strip()
-                    if llm_ans:
-                        grounded_answer = llm_ans
+            llm_ans = call_cloud_llm(prompt, json_mode=False)
+            if llm_ans:
+                cleaned_ans = sanitize_llm_text(llm_ans)
+                if cleaned_ans:
+                    grounded_answer = cleaned_ans
         except Exception as exc:  # noqa: BLE001
             print(f"[qa_engine] Optional LLM synthesis fallback: {exc}")
 

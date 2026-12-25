@@ -120,10 +120,10 @@ export default function HomePage() {
       subtitle: job.status === 'failed'
         ? `Failed at ${job.failed_stage || 'processing'} • ${job.error?.slice(0, 75) || 'Error occurred'}`
         : job.subtitle
-        ? job.subtitle
-        : job.status === 'done'
-        ? `Processed ${formatRelativeTime(job.upload_time)} • ${formatDuration(job.duration)}`
-        : `Processing: ${job.status}...`,
+          ? job.subtitle
+          : job.status === 'done'
+            ? `Processed ${formatRelativeTime(job.upload_time)} • ${formatDuration(job.duration)}`
+            : `Processing: ${job.status}...`,
       category: job.category || (job.media_type === 'video' ? 'Video' : 'Podcasts'),
       mediaType: job.media_type || 'audio',
       lens: activeLens,
@@ -226,15 +226,16 @@ export default function HomePage() {
                     <h1 className="font-headline-lg-mobile text-headline-lg-mobile sm:text-headline-lg text-on-surface font-extrabold tracking-tight flex items-center gap-2">
                       {greetingPrefix}, {user?.name || userName}
                       <button
-                        aria-label="Edit Name"
+                        type="button"
                         onClick={() => {
                           setNameInput(user?.name || userName)
                           setIsEditingName(true)
                         }}
-                        className="text-on-surface-variant/60 hover:text-primary transition-colors text-sm p-1 rounded-full hover:bg-surface-container"
+                        className="text-on-surface-variant hover:text-primary transition-colors text-sm p-1 rounded-full hover:bg-surface-container"
                         title="Edit profile name"
                       >
-                        <span className="material-symbols-outlined text-[16px]">edit</span>
+                        <span className="sr-only">Edit Name</span>
+                        <span aria-hidden="true" className="material-symbols-outlined text-[16px]">edit</span>
                       </button>
                     </h1>
                   )
@@ -257,7 +258,7 @@ export default function HomePage() {
 
             <div className="flex items-center gap-2">
               <button
-                aria-label="Refresh library recordings"
+                type="button"
                 onClick={() => {
                   fetchJobs()
                   showToast('Library index refreshed')
@@ -265,7 +266,8 @@ export default function HomePage() {
                 className="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center text-primary hover:text-on-surface hover:scale-105 active:scale-90 transition-all shadow-md"
                 title="Refresh library recordings"
               >
-                <span className="material-symbols-outlined text-[20px]">sync</span>
+                <span className="sr-only">Refresh library recordings</span>
+                <span aria-hidden="true" className="material-symbols-outlined text-[20px]">sync</span>
               </button>
             </div>
           </div>
@@ -295,26 +297,24 @@ export default function HomePage() {
                         setActiveLensFilter(lensKey)
                         showToast(`${label} lens filter applied`)
                       }}
-                      className={`px-3 py-1 rounded-full font-label-md text-label-md whitespace-nowrap transition-all flex items-center gap-1.5 ${
-                        isDisabled
-                          ? 'bg-surface-container/40 text-on-surface-variant/40 border border-outline-variant/15 cursor-not-allowed opacity-45'
-                          : isActive
+                      className={`px-3 py-1 rounded-full font-label-md text-label-md whitespace-nowrap transition-all flex items-center gap-1.5 ${isDisabled
+                        ? 'bg-surface-container/40 text-on-surface-variant/40 border border-outline-variant/15 cursor-not-allowed opacity-45'
+                        : isActive
                           ? 'bg-primary text-on-primary font-bold shadow-sm active:scale-95'
                           : 'bg-surface-container-high text-on-surface-variant hover:text-on-surface active:scale-95'
-                      }`}
+                        }`}
                     >
                       {meta?.icon && (
                         <span className="material-symbols-outlined text-[13px]">{meta.icon}</span>
                       )}
                       <span>{label}</span>
                       <span
-                        className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${
-                          isActive
-                            ? 'bg-surface-container-lowest/25 text-on-primary font-bold'
-                            : isDisabled
+                        className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${isActive
+                          ? 'bg-surface-container-lowest text-primary font-bold'
+                          : isDisabled
                             ? 'bg-transparent text-on-surface-variant/40'
                             : 'bg-surface-container-highest text-on-surface-variant'
-                        }`}
+                          }`}
                       >
                         {count}
                       </span>
@@ -344,24 +344,22 @@ export default function HomePage() {
                         setActiveFilter(filter)
                         showToast(`${filter} filter applied`)
                       }}
-                      className={`px-3 py-1 rounded-full font-label-md text-label-md whitespace-nowrap transition-all flex items-center gap-1.5 ${
-                        isDisabled
-                          ? 'bg-surface-container/40 text-on-surface-variant/40 border border-outline-variant/15 cursor-not-allowed opacity-45'
-                          : isActive
+                      className={`px-3 py-1 rounded-full font-label-md text-label-md whitespace-nowrap transition-all flex items-center gap-1.5 ${isDisabled
+                        ? 'bg-surface-container/40 text-on-surface-variant/40 border border-outline-variant/15 cursor-not-allowed opacity-45'
+                        : isActive
                           ? 'bg-on-surface text-surface font-bold shadow-sm active:scale-95'
                           : 'bg-surface-container-high text-on-surface-variant hover:text-on-surface active:scale-95'
-                      }`}
+                        }`}
                       title={isDisabled ? `No recordings available in ${filter}` : `${filter} (${count})`}
                     >
                       <span>{filter}</span>
                       <span
-                        className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${
-                          isActive
-                            ? 'bg-surface/30 text-surface font-bold'
-                            : isDisabled
+                        className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${isActive
+                          ? 'bg-surface text-on-surface font-bold'
+                          : isDisabled
                             ? 'bg-transparent text-on-surface-variant/40'
                             : 'bg-surface-container-highest text-on-surface-variant'
-                        }`}
+                          }`}
                       >
                         {count}
                       </span>
@@ -564,9 +562,9 @@ export default function HomePage() {
                           showToast('Could not load demo account')
                         }
                       }}
-                      className="px-4 py-2 rounded-full bg-secondary-container text-on-secondary-container border border-secondary/40 font-bold text-xs flex items-center gap-1.5"
+                      className="px-4 py-2 rounded-full bg-secondary text-on-secondary border border-secondary/40 font-bold text-xs flex items-center gap-1.5"
                     >
-                      <span className="material-symbols-outlined text-[15px] text-secondary">bolt</span>
+                      <span aria-hidden="true" className="material-symbols-outlined text-[15px] text-on-secondary">bolt</span>
                       Try Demo Account
                     </button>
                   )}
@@ -592,13 +590,12 @@ export default function HomePage() {
                         navigate(`/player/${item.id}`)
                       }
                     }}
-                    className={`flex items-center gap-3 p-3 rounded-xl border transition-all duration-200 group relative ${
-                      isFailed
-                        ? 'bg-[#201114] border-red-500/40 hover:border-red-500/80 cursor-default'
-                        : isProcessing
-                        ? 'bg-surface-container border-primary/30 cursor-pointer animate-pulse'
+                    className={`flex items-center gap-3 p-3 rounded-xl border transition-all duration-200 group relative ${isFailed
+                      ? 'bg-[#201114] border-red-500/40 hover:border-red-500/80 cursor-default'
+                      : isProcessing
+                        ? 'bg-surface-container border-primary/40 cursor-pointer'
                         : 'bg-surface-container hover:bg-surface-container-high border-outline-variant/20 cursor-pointer active:scale-[0.99]'
-                    }`}
+                      }`}
                   >
                     <div className="relative w-14 h-14 rounded-lg overflow-hidden flex-shrink-0">
                       {item.cover ? (
@@ -619,9 +616,8 @@ export default function HomePage() {
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <span
-                            className={`font-body-md text-body-md font-semibold truncate ${
-                              isFailed ? 'text-red-200' : 'text-on-surface group-hover:text-primary transition-colors'
-                            }`}
+                            className={`font-body-md text-body-md font-semibold truncate ${isFailed ? 'text-red-200' : 'text-on-surface group-hover:text-primary transition-colors'
+                              }`}
                           >
                             {item.title}
                           </span>
