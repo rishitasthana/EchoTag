@@ -13,10 +13,18 @@ interface TranscriptProps {
   rows: TranscriptRow[];
   activeIndex: number;
   onSeek: (seconds: number) => void;
+  onEdit?: (index: number) => void;
+  emptyMessage?: string;
 }
 
 /** Follows the audio until the user scrolls, then stays put until they tap a line or "Back to current line". */
-export const Transcript = memo(function Transcript({ rows, activeIndex, onSeek }: TranscriptProps) {
+export const Transcript = memo(function Transcript({
+  rows,
+  activeIndex,
+  onSeek,
+  onEdit,
+  emptyMessage = 'No speech was found in this recording.',
+}: TranscriptProps) {
   const listRef = useRef<FlashListRef<TranscriptRow>>(null);
   const [isFollowing, setIsFollowing] = useState(true);
 
@@ -43,13 +51,21 @@ export const Transcript = memo(function Transcript({ rows, activeIndex, onSeek }
           item.type === 'chapter' ? (
             <HeadingRow start={item.start} title={item.title} onSeek={handleSeek} />
           ) : (
-            <LineRow start={item.start} text={item.text} isActive={index === activeIndex} onSeek={handleSeek} />
+            <LineRow
+              start={item.start}
+              text={item.text}
+              speaker={item.speaker}
+              index={item.index}
+              isActive={index === activeIndex}
+              onSeek={handleSeek}
+              onEdit={onEdit}
+            />
           )
         }
         // Only a finger triggers this. Our own scrolling doesn't.
         onScrollBeginDrag={() => setIsFollowing(false)}
         contentContainerStyle={styles.content}
-        ListEmptyComponent={<Text color="textMuted">No speech was found in this recording.</Text>}
+        ListEmptyComponent={<Text color="textMuted">{emptyMessage}</Text>}
       />
       {!isFollowing && activeIndex >= 0 ? (
         <View style={styles.follow} pointerEvents="box-none">

@@ -32,3 +32,13 @@ test('never highlights a heading', () => {
   expect(findActiveLine(rows, 4.5)).toBe(1);
   expect(findActiveLine(rows, 5)).toBe(3);
 });
+
+test('names the speaker only where it changes', () => {
+  const said = (start: number, speaker: string) => ({ ...line(start), speaker });
+  const rows = buildRows([], [said(0, 'Asha'), said(1, 'Asha'), said(2, 'Ravi')]);
+  expect(rows).toMatchObject([
+    { index: 0, speaker: 'Asha' },
+    { index: 1, speaker: null },
+    { index: 2, speaker: 'Ravi' },
+  ]);
+});

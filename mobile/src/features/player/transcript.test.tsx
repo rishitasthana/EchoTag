@@ -17,8 +17,8 @@ jest.mock('@shopify/flash-list', () => {
 
 const rows: TranscriptRow[] = [
   { type: 'chapter', start: 0, title: 'Opening' },
-  { type: 'line', start: 0, text: 'Hello.' },
-  { type: 'line', start: 4, text: 'Welcome back.' },
+  { type: 'line', start: 0, text: 'Hello.', index: 0, speaker: 'Asha' },
+  { type: 'line', start: 4, text: 'Welcome back.', index: 1, speaker: null },
 ];
 const onSeek = jest.fn();
 beforeEach(() => jest.clearAllMocks());
@@ -43,4 +43,12 @@ test('tapping a line or heading seeks there', async () => {
   expect(onSeek).toHaveBeenLastCalledWith(4);
   await fireEvent.press(screen.getByText('Opening'));
   expect(onSeek).toHaveBeenLastCalledWith(0);
+});
+
+test('while editing, tapping a line opens it instead of playing', async () => {
+  const onEdit = jest.fn();
+  await render(<Transcript rows={rows} activeIndex={1} onSeek={onSeek} onEdit={onEdit} />);
+  await fireEvent.press(screen.getByText('Welcome back.'));
+  expect(onEdit).toHaveBeenCalledWith(1);
+  expect(onSeek).not.toHaveBeenCalled();
 });

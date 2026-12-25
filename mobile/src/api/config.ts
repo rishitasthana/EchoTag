@@ -16,3 +16,10 @@ export function parseApiUrl(raw: string | undefined): ApiUrlResult {
 
 // Expo inlines this at build time, so it must be written exactly as process.env.EXPO_PUBLIC_…
 export const apiUrl = parseApiUrl(process.env.EXPO_PUBLIC_API_URL);
+
+/**
+ * Address of the EchoTag web app, only used in share links. The API doesn't know where the web app
+ * is, so without this setting the app can turn sharing on and off but can't show a full link.
+ */
+const webOrigin = parseApiUrl(process.env.EXPO_PUBLIC_WEB_URL);
+export const webUrl = webOrigin.ok ? webOrigin.url : null;

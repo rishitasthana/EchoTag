@@ -1,7 +1,7 @@
 /** Everything that reads or changes one finished recording. */
 import { authHeaders, endpoint, request, SLOW_TIMEOUT_MS, type ApiCredentials } from './client';
 import { downloadFile } from './files';
-import { array, isRecord, number, object, optional, string, type Infer } from './schema';
+import { array, boolean, isRecord, number, object, optional, string, type Infer } from './schema';
 import {
   isActionItem,
   isChapters,
@@ -87,7 +87,7 @@ export const SUMMARY_LENGTHS = [
 ] as const;
 export type SummaryLength = (typeof SUMMARY_LENGTHS)[number]['value'];
 
-const isSummary = object({ summary: string, bullets: array(string) });
+const isSummary = object({ summary: string, bullets: array(string), translated: boolean });
 export type Summary = Infer<typeof isSummary>;
 
 export function getSummary(

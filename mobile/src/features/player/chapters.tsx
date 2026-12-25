@@ -1,6 +1,6 @@
 import { FlashList } from '@shopify/flash-list';
 import { memo } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, type ImageSourcePropType } from 'react-native';
 
 import type { Chapter } from '@/api/types';
 import { Text } from '@/components/text';
@@ -12,21 +12,24 @@ interface ChaptersProps {
   chapters: Chapter[];
   activeIndex: number;
   onSeek: (seconds: number) => void;
+  onMenu?: (chapter: Chapter) => void;
+  thumbnailFor: (chapter: Chapter) => ImageSourcePropType | null;
 }
 
-export const Chapters = memo(function Chapters({ chapters, activeIndex, onSeek }: ChaptersProps) {
+export const Chapters = memo(function Chapters({ chapters, activeIndex, onSeek, onMenu, thumbnailFor }: ChaptersProps) {
   return (
     <FlashList
       data={chapters}
       extraData={activeIndex}
-      keyExtractor={(_chapter, index) => String(index)}
+      keyExtractor={(chapter, index) => chapter.chapter_id ?? String(index)}
       renderItem={({ item, index }) => (
         <ChapterRow
           start={item.start}
-          title={item.title}
-          summary={item.summary}
+          chapter={item}
+          thumbnail={thumbnailFor(item)}
           isActive={index === activeIndex}
           onSeek={onSeek}
+          onMenu={onMenu}
         />
       )}
       contentContainerStyle={styles.content}

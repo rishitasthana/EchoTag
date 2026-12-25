@@ -44,6 +44,7 @@ export function makeJobDetails(overrides: Partial<JobDetails> = {}): JobDetails 
     sentiment_timeline: {},
     filler_timestamps: [],
     dead_air_timestamps: [],
+    pii_redaction: null,
     ...overrides,
   };
 }

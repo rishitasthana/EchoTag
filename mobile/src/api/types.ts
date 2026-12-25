@@ -44,6 +44,9 @@ const isDensityWindow = object({ start: number, end: number, score: number });
 export const isDensitySeries = object({ windows: optional(array(isDensityWindow)), peak: optional(isDensityWindow) });
 
 /** How the speech sounds, from -1 (negative) to 1 (positive). */
+/** How much personal information was hidden, when the redacted version was asked for. */
+export const isRedaction = object({ counts: object({ email: number, phone: number, person: number }) });
+
 export const isSentimentTimeline = object({
   timeline: optional(array(object({ start: number, avg_score: number, label: string }))),
   per_speaker: optional(array(object({ speaker: string, avg_score: number, label: string }))),
@@ -80,6 +83,7 @@ export const isJobDetails = object({
   sentiment_timeline: isRecord,
   filler_timestamps: array(number),
   dead_air_timestamps: array(object({ start: number, end: number })),
+  pii_redaction: optional(isRecord),
 });
 export type JobDetails = Infer<typeof isJobDetails>;
 

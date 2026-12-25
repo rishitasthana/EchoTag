@@ -1,0 +1,38 @@
+import { useState } from 'react';
+
+import type { ApiCredentials } from '@/api/client';
+import { getRedactedDetails } from '@/api/jobs';
+import type { JobDetails } from '@/api/types';
+
+/** What every tab needs: the recording, and a way to show a change without loading everything again. */
+export interface Recording {
+  credentials: ApiCredentials;
+  jobId: string;
+  title: string;
+  details: JobDetails;
+  update: (change: Partial<JobDetails>) => void;
+  /** True while personal details are hidden. Saving then would overwrite the real text, so editing is off. */
+  isRedacted: boolean;
+  setRedacted: (redacted: boolean) => Promise<void>;
+}
+
+export function useRecording(
+  credentials: ApiCredentials,
+  jobId: string,
+  fallbackTitle: string,
+  initial: JobDetails,
+): Recording {
+  const [original, setOriginal] = useState(initial);
+  const [redacted, setRedactedDetails] = useState<JobDetails | null>(null);
+  const details = redacted ?? original;
+
+  return {
+    credentials,
+    jobId,
+    details,
+    title: details.title || fallbackTitle,
+    update: (change) => setOriginal((current) => ({ ...current, ...change })),
+    isRedacted: redacted !== null,
+    setRedacted: async (isRedacted) => setRedactedDetails(isRedacted ? await getRedactedDetails(credentials, jobId) : null),
+  };
+}

@@ -8,32 +8,45 @@ import { ErrorMessage } from '@/components/error-message';
 import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
 import { useConnection } from '@/features/connection/connection-context';
-import { Player } from '@/features/player/player';
 import { failureTitle, isFinished, stageIndex, statusLabel } from '@/features/processing/job-stages';
 import { StageList } from '@/features/processing/stage-list';
 import { useJobProgress } from '@/features/processing/use-job-progress';
+import { RecordingView, toTab } from '@/features/recording/recording-view';
 import { useTheme } from '@/theme';
 
 export default function JobRoute() {
   const { credentials } = useConnection();
-  const { id, name } = useLocalSearchParams<{ id: string; name?: string }>();
+  const { id, name, t, view } = useLocalSearchParams<{ id: string; name?: string; t?: string; view?: string }>();
   // The key gives each job its own state, so one recording never shows another's progress.
-  return credentials ? <JobScreen key={id} credentials={credentials} jobId={id} name={name} /> : null;
+  return credentials ? <JobScreen key={id} credentials={credentials} jobId={id} name={name} time={t} view={view} /> : null;
 }
 
 interface JobScreenProps {
   credentials: ApiCredentials;
   jobId: string;
   name?: string;
+  /** Seconds to start from, and the tab to open. Set when coming from a search result. */
+  time?: string;
+  view?: string;
 }
 
-function JobScreen({ credentials, jobId, name }: JobScreenProps) {
+function JobScreen({ credentials, jobId, name, time, view }: JobScreenProps) {
   const { colors } = useTheme();
   const { job, problem, details, detailsError, isRetrying, retryError, retry, checkNow } = useJobProgress(credentials, jobId);
   const heading = details?.title || name || details?.filename || 'Recording';
 
   if (job?.status === 'done' && details) {
-    return <Player credentials={credentials} jobId={jobId} title={heading} details={details} />;
+    const startAt = Number.parseFloat(time ?? '');
+    return (
+      <RecordingView
+        credentials={credentials}
+        jobId={jobId}
+        fallbackTitle={heading}
+        details={details}
+        initialView={toTab(view)}
+        startAt={Number.isFinite(startAt) ? startAt : null}
+      />
+    );
   }
 
   return (

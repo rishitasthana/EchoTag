@@ -17,7 +17,7 @@ const setStatus = (status: Partial<AudioStatus>) =>
   jest.mocked(useAudioPlayerStatus).mockReturnValue({
     currentTime: 0, duration: 100, isLoaded: true, isBuffering: false, playing: false, error: null, ...status,
   } as AudioStatus);
-const render = () => renderHook(() => usePlayer(mediaSource(credentials, 'j1'), 90));
+const render = () => renderHook(() => usePlayer(mediaSource(credentials, 'j1'), { knownDuration: 90 }));
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -95,4 +95,20 @@ test('uses the length from the server until the audio has loaded', async () => {
   setStatus({ duration: 0, isLoaded: false });
   const { result } = await render();
   expect(result.current).toMatchObject({ duration: 90, isReady: false });
+});
+
+test('continues from where the user stopped, once the audio is loaded', async () => {
+  setStatus({ isLoaded: false });
+  const { result, rerender } = await renderHook(() => usePlayer(mediaSource(credentials, 'j1'), { startAt: 42, autoPlay: true }));
+  expect(result.current.position).toBe(42);
+  expect(player.seekTo).not.toHaveBeenCalled();
+
+  setStatus({ isLoaded: true });
+  await rerender({});
+  expect(player.seekTo).toHaveBeenCalledWith(42, 0, 0);
+  expect(player.play).toHaveBeenCalledTimes(1);
+  setStatus({ isLoaded: true, currentTime: 43 });
+  await rerender({});
+  expect(player.seekTo).toHaveBeenCalledTimes(1);
+  expect(result.current.position).toBe(43);
 });

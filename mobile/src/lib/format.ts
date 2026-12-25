@@ -27,3 +27,10 @@ export function parseServerDate(value: string): Date | null {
 export function formatDate(date: Date): string {
   return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
+
+/** The reverse of formatDuration: "1:15" → 75. Also takes plain seconds. Null if it isn't a time. */
+export function parseDuration(text: string): number | null {
+  const parts = text.trim().split(':');
+  if (parts.length > 3 || !parts.every((part) => /^\d+$/.test(part))) return null;
+  return parts.reduce((total, part) => total * 60 + Number(part), 0);
+}

@@ -8,9 +8,9 @@ import { Text } from '@/components/text';
 import { formatDuration } from '@/lib/format';
 import { spacing, useTheme } from '@/theme';
 
-import { SKIP_SECONDS, type usePlayer } from './use-player';
+import { SKIP_SECONDS, type Playback } from './use-player';
 
-export function Controls({ player }: { player: ReturnType<typeof usePlayer> }) {
+export function Controls({ player }: { player: Playback }) {
   const { colors } = useTheme();
   /** Set while a finger is on the slider. The audio only moves when the finger lifts. */
   const [dragPosition, setDragPosition] = useState<number | null>(null);

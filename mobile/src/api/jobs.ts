@@ -1,4 +1,4 @@
-import { authHeaders, endpoint, getMe, request, type ApiCredentials } from './client';
+import { authHeaders, endpoint, getMe, request, SLOW_TIMEOUT_MS, type ApiCredentials } from './client';
 import {
   isJobDetails,
   isJobList,
@@ -24,6 +24,11 @@ export function getJobStatus(credentials: ApiCredentials, jobId: string, signal?
 /** Returns the full transcript too, so call it once per job rather than polling it. */
 export function getJobDetails(credentials: ApiCredentials, jobId: string, signal?: AbortSignal): Promise<JobDetails> {
   return request(credentials, jobPath('/results', jobId), { isValid: isJobDetails, signal });
+}
+
+/** The same recording with email addresses, phone numbers and names hidden. The stored copy isn't changed. */
+export function getRedactedDetails(credentials: ApiCredentials, jobId: string): Promise<JobDetails> {
+  return request(credentials, `${jobPath('/results', jobId)}?redact=true`, { isValid: isJobDetails, timeoutMs: SLOW_TIMEOUT_MS });
 }
 
 export function retryJob(credentials: ApiCredentials, jobId: string, signal?: AbortSignal): Promise<RetryResponse> {

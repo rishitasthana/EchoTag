@@ -1,6 +1,6 @@
 import { failureTitle, statusLabel } from '@/features/processing/job-stages';
 
-import { formatDuration, parseServerDate } from './format';
+import { formatDuration, parseServerDate, parseDuration } from './format';
 
 test('formats durations', () => {
   expect([0, 59.6, 75, 3675].map(formatDuration)).toEqual(['0:00', '0:59', '1:15', '1:01:15']);
@@ -20,4 +20,9 @@ test('labels known and unknown stages', () => {
   expect(failureTitle('transcription')).toBe('Processing failed while transcribing');
   expect(failureTitle('persistence')).toBe('Processing failed at: Persistence');
   expect(failureTitle(null)).toBe('Processing failed');
+});
+
+test('reads times the way they are shown', () => {
+  expect(['1:15', '1:01:15', ' 90 ', '0:00'].map(parseDuration)).toEqual([75, 3675, 90, 0]);
+  expect(['', '1:', 'abc', '-5', '1:2:3:4'].map(parseDuration)).toEqual([null, null, null, null, null]);
 });

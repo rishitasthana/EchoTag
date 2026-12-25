@@ -2,7 +2,8 @@ import type { Chapter, TranscriptSegment } from '@/api/types';
 
 export type TranscriptRow =
   | { type: 'chapter'; start: number; title: string }
-  | { type: 'line'; start: number; text: string };
+  /** `index` is the sentence's place in the transcript. `speaker` is only set where the speaker changes. */
+  | { type: 'line'; start: number; text: string; index: number; speaker: string | null };
 
 /** Seeking to 12.34s can land on 12.339s, which would highlight the line before the one tapped. */
 const SEEK_TOLERANCE_SECONDS = 0.05;
@@ -28,9 +29,15 @@ export function findActiveIndex(items: readonly Timed[], time: number): number {
 }
 
 /** One flat, time-ordered list, with each chapter heading above the first sentence that starts with or after it. */
-export function buildRows(chapters: readonly Pick<Chapter, 'start' | 'title'>[], segments: readonly TranscriptSegment[]): TranscriptRow[] {
+export function buildRows(
+  chapters: readonly Pick<Chapter, 'start' | 'title'>[],
+  segments: readonly TranscriptSegment[],
+): TranscriptRow[] {
   const headings = chapters.map(({ start, title }): TranscriptRow => ({ type: 'chapter', start, title }));
-  const lines = segments.map(({ start, text }): TranscriptRow => ({ type: 'line', start, text }));
+  const lines = segments.map(({ start, text, speaker }, index): TranscriptRow => {
+    const isChange = index === 0 || segments[index - 1].speaker !== speaker;
+    return { type: 'line', start, text, index, speaker: isChange && speaker ? speaker : null };
+  });
   // Array sort is stable, so on a tie the heading stays above its first sentence.
   return [...headings, ...lines].sort((a, b) => a.start - b.start);
 }
