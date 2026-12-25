@@ -1,4 +1,4 @@
-import { getMe } from './client';
+import { getMe, request } from './client';
 import { parseApiUrl } from './config';
 
 const credentials = { baseUrl: 'http://10.0.0.2:8000', apiKey: 'etk_test' };
@@ -43,6 +43,17 @@ test.each([
 ])('shows a readable message for a %s', async (_name, status, body, message) => {
   respond(status, body);
   await expect(getMe(credentials)).rejects.toMatchObject({ kind: 'http', status, message });
+});
+
+test('sends a body as JSON', async () => {
+  respond(200, JSON.stringify(user));
+  const isValid = (value: unknown): value is object => typeof value === 'object';
+  await request(credentials, '/things', { method: 'PUT', body: { title: 'New' }, isValid });
+  expect(fetchMock.mock.calls[0][1]).toMatchObject({
+    method: 'PUT',
+    body: '{"title":"New"}',
+    headers: { 'X-API-Key': 'etk_test', 'Content-Type': 'application/json' },
+  });
 });
 
 test('rejects a successful response with an unexpected shape', async () => {

@@ -52,7 +52,7 @@ function RecordScreen({ credentials }: { credentials: ApiCredentials }) {
     <Screen edges={['top']}>
       <Text variant="title">Record</Text>
 
-      {notice ? (
+      {notice && (isCapturing || state.step === 'ready') ? (
         <Card>
           <Text accessibilityLiveRegion="polite">{NOTICES[notice]}</Text>
         </Card>
@@ -82,7 +82,13 @@ function RecordScreen({ credentials }: { credentials: ApiCredentials }) {
             >
               {PHASE_LABELS[phase]}
             </Text>
-            <Text accessibilityRole="timer" style={[styles.centered, styles.timer]}>
+            <Text
+              variant="title"
+              accessibilityRole="timer"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              style={[styles.centered, styles.timer]}
+            >
               {formatDuration(recorder.elapsedSeconds)}
             </Text>
             <ErrorMessage message={recorder.error ?? state.error} />
@@ -136,5 +142,5 @@ function Preview({ file }: { file: AudioFile }) {
 
 const styles = StyleSheet.create({
   centered: { textAlign: 'center' },
-  timer: { fontSize: 48, lineHeight: 60, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  timer: { fontSize: 48, lineHeight: 60, fontVariant: ['tabular-nums'] },
 });

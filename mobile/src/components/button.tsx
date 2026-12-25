@@ -30,7 +30,7 @@ export function Button({ label, onPress, variant = 'primary', disabled = false, 
       ]}
     >
       {loading ? <ActivityIndicator color={isPrimary ? colors.onPrimary : colors.text} /> : null}
-      <Text color={isPrimary ? 'onPrimary' : 'text'} style={styles.label}>
+      <Text color={isPrimary ? 'onPrimary' : 'text'} bold style={styles.label}>
         {label}
       </Text>
     </Pressable>
@@ -48,5 +48,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  label: { fontWeight: '700', textAlign: 'center', flexShrink: 1 },
+  label: { textAlign: 'center', flexShrink: 1 },
 });

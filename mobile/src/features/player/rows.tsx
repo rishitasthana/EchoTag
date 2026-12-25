@@ -70,7 +70,7 @@ export const ChapterRow = memo(function ChapterRow({ start, title, summary, isAc
       ]}
     >
       <View style={styles.chapterTitle}>
-        <Text style={styles.bold}>{title}</Text>
+        <Text bold style={styles.fill}>{title}</Text>
         <Text variant="small" color="textMuted" style={styles.time}>
           {formatDuration(start)}
         </Text>
@@ -86,7 +86,7 @@ export const ChapterRow = memo(function ChapterRow({ start, title, summary, isAc
 
 const styles = StyleSheet.create({
   line: {
-    minHeight: 44,
+    minHeight: 48,
     flexDirection: 'row',
     gap: spacing.sm,
     borderLeftWidth: 3,
@@ -96,8 +96,8 @@ const styles = StyleSheet.create({
   },
   time: { minWidth: 44, lineHeight: 24, fontVariant: ['tabular-nums'] },
   text: { flex: 1 },
-  heading: { minHeight: 44, justifyContent: 'flex-end', paddingTop: spacing.lg, paddingBottom: spacing.sm },
+  heading: { minHeight: 48, justifyContent: 'flex-end', paddingTop: spacing.lg, paddingBottom: spacing.sm },
   chapter: { borderWidth: 1, borderRadius: radius.lg, padding: spacing.md, gap: spacing.xs, marginBottom: spacing.md },
   chapterTitle: { flexDirection: 'row', gap: spacing.md, justifyContent: 'space-between' },
-  bold: { flex: 1, fontWeight: '700' },
+  fill: { flex: 1 },
 });

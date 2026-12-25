@@ -15,6 +15,7 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "com.rishitasthana.echotag",
       "adaptiveIcon": {
         "backgroundColor": "#131313",
         "foregroundImage": "./assets/images/icon.png"
@@ -38,7 +39,15 @@
           "microphonePermission": "EchoTag uses the microphone to record audio that you choose to transcribe."
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

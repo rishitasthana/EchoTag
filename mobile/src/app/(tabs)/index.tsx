@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { ApiCredentials } from '@/api/client';
 import { MAX_LISTED_JOBS } from '@/api/jobs';
+import { Brand } from '@/components/brand';
 import { Button } from '@/components/button';
 import { ErrorMessage } from '@/components/error-message';
 import { Text } from '@/components/text';
@@ -45,6 +46,7 @@ function LibraryScreen({ credentials }: { credentials: ApiCredentials }) {
         }
         ListHeaderComponent={
           <View style={styles.header}>
+            <Brand />
             <Text variant="title">Library</Text>
             {error ? (
               <>

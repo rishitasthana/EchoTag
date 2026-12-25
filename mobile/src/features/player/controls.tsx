@@ -111,18 +111,17 @@ function TextButton({ label, description, disabled, onPress }: TextButtonProps) 
       onPress={onPress}
       style={({ pressed }) => [styles.button, { opacity: disabled ? 0.4 : pressed ? 0.6 : 1 }]}
     >
-      <Text style={styles.buttonLabel}>{label}</Text>
+      <Text bold maxFontSizeMultiplier={1.4}>{label}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   container: { borderTopWidth: 1, paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: spacing.sm },
-  slider: { height: 44 },
+  slider: { height: 48 },
   times: { flexDirection: 'row', justifyContent: 'space-between' },
   time: { fontVariant: ['tabular-nums'] },
   buttons: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   button: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center' },
-  buttonLabel: { fontWeight: '700' },
   play: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
 });

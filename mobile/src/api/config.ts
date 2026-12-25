@@ -3,7 +3,7 @@ export type ApiUrlResult = { ok: true; url: string } | { ok: false; message: str
 export function parseApiUrl(raw: string | undefined): ApiUrlResult {
   const value = raw?.trim().replace(/\/+$/, '') ?? '';
   if (!value) {
-    return { ok: false, message: 'EXPO_PUBLIC_API_URL is not set. Copy .env.example to .env and restart Expo.' };
+    return { ok: false, message: 'EXPO_PUBLIC_API_URL is not set. Copy .env.example to .env.local and restart Expo.' };
   }
   if (!/^https?:\/\/[^/\s]+$/i.test(value)) {
     return {

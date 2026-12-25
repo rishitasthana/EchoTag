@@ -55,6 +55,10 @@ flowchart TD
         SW["Workbox SW + Read-Only Offline Cache"]
     end
 
+    subgraph Mobile ["Mobile App (Expo + React Native)"]
+        MobileApp["Library / Record / Upload / Player"]
+    end
+
     subgraph API ["FastAPI Backend (/api/v1 & /ws/live)"]
         Auth["auth.py (JWT + Scoped X-API-Key + Rate Limits)"]
         Routes["routes.py (Media 206, Lenses, Search, Clips, Automation, WS)"]
@@ -75,6 +79,7 @@ flowchart TD
     end
 
     Client --> API
+    Mobile -- "X-API-Key" --> API
     Client --> SW
     API --> Mongo
     API --> Redis
@@ -180,6 +185,19 @@ npm run dev -- --host 127.0.0.1 --port 5173
 ```
 
 Open `http://127.0.0.1:5173`, click **Try Demo Account** in the header (seeds a real completed recording automatically), or sign up and upload media.
+
+---
+
+## Mobile App (iPhone & Android)
+
+The Expo app in [`mobile/`](mobile/README.md) records or uploads audio, follows processing, and plays recordings with a synced transcript and chapters. To try it on a phone, start the backend so other devices on your network can reach it:
+
+```bash
+cd backend
+.venv\Scripts\python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+Then follow [mobile/README.md](mobile/README.md) for phone setup, finding your computer's LAN address, the hotspot alternative, and building an Android APK.
 
 ---
 

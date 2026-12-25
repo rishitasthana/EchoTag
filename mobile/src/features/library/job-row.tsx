@@ -20,11 +20,11 @@ export function JobRow({ job, onPress }: { job: JobSummary; onPress: () => void 
         { backgroundColor: pressed ? colors.surfaceHigh : colors.surface, borderColor: colors.outlineSoft },
       ]}
     >
-      <Text numberOfLines={2} style={styles.title}>
+      <Text bold numberOfLines={2}>
         {job.title}
       </Text>
       <View style={styles.meta}>
-        <Text variant="small" color={statusColor(job.status)} style={styles.status}>
+        <Text variant="small" bold color={statusColor(job.status)}>
           {status}
         </Text>
         <Text variant="small" color="textMuted" style={styles.info}>
@@ -53,8 +53,6 @@ function describe(job: JobSummary): string {
 
 const styles = StyleSheet.create({
   row: { minHeight: 72, borderWidth: 1, borderRadius: radius.lg, padding: spacing.md, gap: spacing.xs },
-  title: { fontWeight: '700' },
   meta: { flexDirection: 'row', gap: spacing.sm },
-  status: { fontWeight: '700' },
   info: { flexShrink: 1 },
 });

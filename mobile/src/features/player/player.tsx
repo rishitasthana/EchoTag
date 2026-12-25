@@ -50,7 +50,7 @@ export function Player({ credentials, jobId, title, details }: PlayerProps) {
                   onPress={() => setView(name)}
                   style={[styles.tab, isSelected && { backgroundColor: colors.primary }]}
                 >
-                  <Text variant="small" color={isSelected ? 'onPrimary' : 'text'} style={styles.tabLabel}>
+                  <Text variant="small" bold color={isSelected ? 'onPrimary' : 'text'}>
                     {name}
                   </Text>
                 </Pressable>
@@ -73,6 +73,5 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   header: { paddingHorizontal: spacing.md, paddingBottom: spacing.sm, gap: spacing.md },
   tabs: { flexDirection: 'row', borderRadius: radius.md, padding: spacing.xs },
-  tab: { flex: 1, minHeight: 44, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
-  tabLabel: { fontWeight: '700' },
+  tab: { flex: 1, minHeight: 48, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
 });

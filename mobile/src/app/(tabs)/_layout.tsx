@@ -5,7 +5,7 @@ import { useTheme } from '@/theme';
 export default function TabsLayout() {
   const { colors } = useTheme();
   return (
-    <NativeTabs tintColor={colors.primary}>
+    <NativeTabs tintColor={colors.primary} backgroundColor={colors.surface} indicatorColor={colors.surfaceHigh}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Icon sf="waveform" md="graphic_eq" />
         <NativeTabs.Trigger.Label>Library</NativeTabs.Trigger.Label>

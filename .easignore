@@ -1,0 +1,20 @@
+# EAS Build uploads the whole Git repository, including untracked files that .gitignore misses.
+# This file replaces every .gitignore for that upload, so only the mobile app is sent.
+/*
+!/mobile
+
+node_modules/
+.expo/
+dist/
+web-build/
+/mobile/android/
+/mobile/ios/
+.env
+.env.*
+!.env.example
+*.jks
+*.p8
+*.p12
+*.key
+*.pem
+*.mobileprovision

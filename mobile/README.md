@@ -1,0 +1,141 @@
+# EchoTag Mobile
+
+The EchoTag app for iPhone and Android, built with Expo (React Native) and TypeScript. It talks to the same FastAPI backend as the web app.
+
+- **Library**: your recordings and their status, including ones uploaded from the web app.
+- **Record**: record with pause and resume, listen back, then upload or discard.
+- **Upload**: send an audio file from the phone, with progress and cancel.
+- **Player**: transcript that follows the audio, chapters, tap to seek, 15-second skips and playback speed.
+
+It follows the phone's light or dark mode.
+
+## Screenshots
+
+| Library | Record | Processing | Player |
+|---|---|---|---|
+| _Screenshot to add_ | _Screenshot to add_ | _Screenshot to add_ | _Screenshot to add_ |
+
+<!-- Save images in docs/screenshots/mobile/ and replace each cell with, for example:
+     <img src="../docs/screenshots/mobile/library.png" width="200" alt="Library screen" /> -->
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph Phone ["Phone"]
+        Screens["Screens (src/app)"]
+        Features["Features (src/features):<br/>connection, library, recorder,<br/>upload, processing, player"]
+        Client["API client (src/api)"]
+        Key[("Secure storage:<br/>API key")]
+    end
+
+    subgraph PC ["Your computer"]
+        API["FastAPI on 0.0.0.0:8000"]
+        Worker["Transcription, chapters<br/>and summaries"]
+        Mongo[("MongoDB")]
+        Files[("Uploaded audio")]
+    end
+
+    Screens --> Features --> Client
+    Key --> Client
+    Client -- "HTTP /api/v1 with X-API-Key" --> API
+    API --> Mongo
+    API --> Files
+    API --> Worker --> Mongo
+```
+
+| Step | Endpoint |
+|---|---|
+| Check the API key | `GET /auth/me` |
+| List recordings | `GET /jobs` |
+| Upload audio | `POST /upload` |
+| Follow processing | `GET /status/{job_id}`, every 3 seconds until it finishes |
+| Load transcript and chapters | `GET /results/{job_id}` |
+| Play the audio | `GET /media/{job_id}` |
+| Process a failed recording again | `POST /jobs/{job_id}/retry` |
+
+## Run it on your phone
+
+The commands work in both Command Prompt and PowerShell. You need Node.js, the backend set up as described in the [main README](../README.md), MongoDB running, and [Expo Go](https://expo.dev/go) on the phone.
+
+### 1. Put the phone and computer on the same network
+
+**Same Wi-Fi.** Run `ipconfig` and note the **IPv4 Address** of your Wi-Fi adapter, for example `192.168.1.10`.
+
+**Computer hotspot.** Use this if the phone can't reach the computer over Wi-Fi, since some routers keep devices apart. In Windows, turn on **Settings > Network & internet > Mobile hotspot** and join it from the phone. The computer's address is then usually `192.168.137.1`.
+
+`localhost` doesn't work here, because on the phone it means the phone itself.
+
+### 2. Start the backend for the network
+
+```
+cd backend
+.venv\Scripts\python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+`0.0.0.0` accepts connections from other devices. With `127.0.0.1`, only the computer itself can connect. Use this only on a network you trust.
+
+Open `http://<computer address>:8000/health` in the phone's browser. If it doesn't load, the app won't connect either. Check that Windows Firewall allows Python on this network.
+
+### 3. Start the app
+
+```
+cd mobile
+npm install
+copy .env.example .env.local
+```
+
+In `.env.local`, put your computer's address in both lines, then start Expo:
+
+```
+npx expo start
+```
+
+Scan the QR code with the iPhone Camera app, or with Expo Go on Android. If scanning doesn't work, open `exp://<computer address>:8081` in Expo Go. On iPhone, Expo Go may ask you to sign in to the same Expo account as on the computer (`npx expo login`).
+
+Restart Expo after changing `.env.local`.
+
+### 4. Connect
+
+In the web app, open **Settings > API Keys** and create a key with read and write access. Paste it into the mobile app once. It is kept in the phone's secure storage and can be revoked in the web app.
+
+### Quick test
+
+1. Record a few seconds, pause, resume and stop. Listen back, then upload.
+2. Open the recording from Library and watch it reach **Ready**.
+3. Play it, tap a sentence, and switch to Chapters.
+4. Switch the phone between light and dark mode.
+
+## Build an Android APK
+
+The `preview` profile in `eas.json` builds an APK you can install without an app store. The build runs on Expo's servers and needs a free Expo account.
+
+```
+cd mobile
+npx eas-cli@latest login
+npx eas-cli@latest init
+npx eas-cli@latest build --platform android --profile preview
+```
+
+`init` links the project to your account and adds a project id to `app.json`. When the build finishes, open its link on the Android phone and install it.
+
+**How the APK reaches the backend.** The backend address is written into the app when it is built, from `EXPO_PUBLIC_API_URL` in `eas.json`. Your `.env.local` isn't used for this. The default, `http://192.168.137.1:8000`, is the computer hotspot address. For another address, change it and build again. The backend must be running and on the same network as the phone.
+
+**Plain HTTP.** Android 9 and later block unencrypted `http://` traffic by default, and the local backend has no HTTPS certificate. `app.json` therefore sets `usesCleartextTraffic` to `true`. Anyone on the same network could read the traffic, including the API key, so use this build only on a network you trust. For a public server, use an `https://` address and remove that setting.
+
+**What gets uploaded.** `.easignore` in the repository root limits the upload to the `mobile` folder and leaves out `.env` files.
+
+## Good to know
+
+- Recording pauses while the phone is locked or another app is open, and continues when you return. That time isn't recorded.
+- Closing the app while recording loses that recording. After you tap **Stop**, it is kept until you upload or discard it.
+- Recordings can be up to 2 hours and 500 MB, which are the backend's default limits.
+- The app needs a connection to the backend. There is no offline mode.
+
+## Checks
+
+```
+npm run typecheck
+npm run lint
+npm test
+```

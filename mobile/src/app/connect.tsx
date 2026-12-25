@@ -3,13 +3,14 @@ import { StyleSheet, TextInput } from 'react-native';
 
 import { apiUrl } from '@/api/config';
 import { errorMessage } from '@/api/errors';
+import { Brand } from '@/components/brand';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { ErrorMessage } from '@/components/error-message';
 import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
 import { useConnection } from '@/features/connection/connection-context';
-import { radius, spacing, useTheme } from '@/theme';
+import { fonts, radius, spacing, useTheme } from '@/theme';
 
 export default function ConnectScreen() {
   const { connect } = useConnection();
@@ -31,6 +32,7 @@ export default function ConnectScreen() {
 
   return (
     <Screen>
+      <Brand />
       <Text variant="title">Connect to EchoTag</Text>
       <Text color="textMuted">
         In the EchoTag web app, open Settings and generate an API key with read and write access. Paste it here once.
@@ -44,7 +46,7 @@ export default function ConnectScreen() {
           value={apiKey}
           onChangeText={setApiKey}
           placeholder="etk_…"
-          placeholderTextColor={colors.outline}
+          placeholderTextColor={colors.textMuted}
           autoCapitalize="none"
           autoCorrect={false}
           autoComplete="off"
@@ -68,5 +70,5 @@ export default function ConnectScreen() {
 }
 
 const styles = StyleSheet.create({
-  input: { minHeight: 52, borderWidth: 1, borderRadius: radius.md, paddingHorizontal: spacing.md, fontSize: 16 },
+  input: { fontFamily: fonts.body, minHeight: 52, borderWidth: 1, borderRadius: radius.md, paddingHorizontal: spacing.md, fontSize: 16 },
 });

@@ -31,7 +31,7 @@ export function StageList({ status }: { status: string }) {
               )}
             </View>
             <View style={styles.label}>
-              <Text color={isActive ? 'text' : 'textMuted'} style={isActive && styles.active}>
+              <Text bold={isActive} color={isActive ? 'text' : 'textMuted'}>
                 {stage.label}
               </Text>
               {isActive ? (
@@ -53,5 +53,4 @@ const styles = StyleSheet.create({
   marker: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
   dot: { width: 14, height: 14, borderRadius: 7, borderWidth: 2 },
   label: { flex: 1 },
-  active: { fontWeight: '700' },
 });
