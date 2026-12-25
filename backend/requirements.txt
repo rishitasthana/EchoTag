@@ -38,7 +38,7 @@ feedparser>=6.0.11             # Podcast RSS feed parsing (Phase 9)
 
 # ── Scientific & Imaging ──────────────────────────────────────────────────────────
 numpy>=1.26.0
-scipy>=1.13.0                  # Gaussian smoothing for similarity curve
+scipy>=1.18.1                  # Gaussian smoothing for similarity curve
 pillow>=10.0.0                 # Chapter audio waveform thumbnail generation
 
 # ── Document Generation ───────────────────────────────────────────────────────
