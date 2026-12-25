@@ -4,6 +4,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 
 import { ApiError } from '@/api/errors';
 import { getJobDetails, getJobStatus, retryJob } from '@/api/jobs';
+import { makeJobDetails } from '@/test/fixtures';
 
 import { POLL_INTERVAL_MS } from './poll-job';
 import { useJobProgress } from './use-job-progress';
@@ -13,10 +14,7 @@ jest.mock('@/api/jobs', () => ({ getJobDetails: jest.fn(), getJobStatus: jest.fn
 
 const credentials = { baseUrl: 'http://server', apiKey: 'etk_test' };
 const status = (value: string, error: string | null = null) => ({ job_id: 'j1', status: value, error });
-const failedDetails = {
-  job_id: 'j1', filename: 'talk.mp3', title: null, duration: null,
-  status: 'failed', error: 'boom', failed_stage: 'transcription', transcript: [], chapters: [],
-};
+const failedDetails = makeJobDetails({ status: 'failed', error: 'boom', failed_stage: 'transcription' });
 
 let changeAppState: (state: AppStateStatus) => void = () => {};
 const wait = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));

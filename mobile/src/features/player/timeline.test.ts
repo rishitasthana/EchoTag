@@ -1,7 +1,7 @@
 import { buildRows, findActiveIndex, findActiveLine } from './timeline';
 
 const at = (...starts: number[]) => starts.map((start) => ({ start }));
-const line = (start: number) => ({ start, end: start + 1, text: `line ${start}` });
+const line = (start: number) => ({ start, end: start + 1, text: `line ${start}`, speaker: null });
 const chapter = (start: number) => ({ start, end: start + 10, title: `chapter ${start}`, summary: '' });
 
 test('finds the last item that has started', () => {

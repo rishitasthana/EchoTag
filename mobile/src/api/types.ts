@@ -1,142 +1,104 @@
 /** Response shapes, mirrored from backend/app/api/v1/schemas.py. Only fields the app uses. */
+import { array, boolean, isRecord, nullable, number, object, optional, string, type Guard, type Infer } from './schema';
 
-export interface User {
-  user_id: string;
-  email: string;
-  name: string;
-}
+/** For requests where success is all that matters. */
+export const isOk: Guard<Record<string, unknown>> = isRecord;
 
-export interface UploadResponse {
-  job_id: string;
-  message: string;
-}
+export const isUser = object({ user_id: string, email: string, name: string });
+export type User = Infer<typeof isUser>;
+
+export const isUploadResponse = object({ job_id: string, message: string });
+export type UploadResponse = Infer<typeof isUploadResponse>;
 
 /** `status` stays a plain string: the backend adds statuses over time, and a new one must not break the app. */
-export interface JobStatus {
-  job_id: string;
-  status: string;
-  error: string | null;
-}
+export const isJobStatus = object({ job_id: string, status: string, error: nullable(string) });
+export type JobStatus = Infer<typeof isJobStatus>;
 
 /** One sentence. Times are in seconds. The backend keeps no timing for single words. */
-export interface TranscriptSegment {
-  start: number;
-  end: number;
-  text: string;
-}
+export const isTranscriptSegment = object({ start: number, end: number, text: string, speaker: optional(string) });
+export type TranscriptSegment = Infer<typeof isTranscriptSegment>;
 
-export interface Chapter {
-  start: number;
-  end: number;
-  title: string;
-  summary: string;
-}
+const isChapter = object({
+  chapter_id: optional(string),
+  start: number,
+  end: number,
+  title: string,
+  summary: string,
+  sentence_indices: optional(array(number)),
+  entities: optional(array(object({ type: string, value: string }))),
+});
+export type Chapter = Infer<typeof isChapter>;
+export const isChapters = array(isChapter);
 
-export interface JobDetails {
-  job_id: string;
-  filename: string;
-  title: string | null;
-  duration: number | null;
-  status: string;
-  error: string | null;
-  failed_stage: string | null;
-  transcript: TranscriptSegment[];
-  chapters: Chapter[];
-}
+/** Older recordings call the text `text`, newer ones `task`. */
+export const isActionItem = object({
+  task: optional(string),
+  text: optional(string),
+  owner: optional(string),
+  completed: optional(boolean),
+});
+export type ActionItem = Infer<typeof isActionItem>;
 
-export interface JobSummary {
-  job_id: string;
-  title: string;
-  status: string;
-  duration: number;
-  chapters_count: number;
-  upload_time: string | null;
-}
+/** One part of the recording and how much is said in it, from 0 to 100. */
+const isDensityWindow = object({ start: number, end: number, score: number });
+export const isDensitySeries = object({ windows: optional(array(isDensityWindow)), peak: optional(isDensityWindow) });
 
-export interface JobList {
-  jobs: JobSummary[];
-}
+/** How the speech sounds, from -1 (negative) to 1 (positive). */
+export const isSentimentTimeline = object({
+  timeline: optional(array(object({ start: number, avg_score: number, label: string }))),
+  per_speaker: optional(array(object({ speaker: string, avg_score: number, label: string }))),
+});
 
-export interface RetryResponse {
-  status: string;
-  message: string;
-}
+/** A lens is one way of looking at a recording. `items` differs per lens, so each view checks its own (see lenses.ts). */
+export const isLensOutput = object({ generated_by: string, stale: optional(boolean), items: isRecord });
+export type LensOutput = Infer<typeof isLensOutput>;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+export const isJobDetails = object({
+  job_id: string,
+  filename: string,
+  title: nullable(string),
+  summary: nullable(string),
+  duration: nullable(number),
+  status: string,
+  error: nullable(string),
+  failed_stage: nullable(string),
+  media_type: nullable(string),
+  language: nullable(string),
+  diarization_notice: nullable(string),
+  playback_position: number,
+  share_token: nullable(string),
+  transcript: array(isTranscriptSegment),
+  chapters: isChapters,
+  action_items: array(isActionItem),
+  lens: string,
+  suggested_lens: string,
+  // The backend stores these three as free-form data. Their own screens check them, so a surprise in
+  // one never stops the recording from opening.
+  lens_outputs: isRecord,
+  vocabulary_used: array(string),
+  density_series: isRecord,
+  sentiment_timeline: isRecord,
+  filler_timestamps: array(number),
+  dead_air_timestamps: array(object({ start: number, end: number })),
+});
+export type JobDetails = Infer<typeof isJobDetails>;
 
-export function isUser(value: unknown): value is User {
-  return (
-    isRecord(value) &&
-    typeof value.user_id === 'string' &&
-    typeof value.email === 'string' &&
-    typeof value.name === 'string'
-  );
-}
+const isJobSummary = object({
+  job_id: string,
+  filename: string,
+  title: string,
+  category: nullable(string),
+  tags: array(string),
+  lens: string,
+  playback_position: number,
+  status: string,
+  duration: number,
+  chapters_count: number,
+  upload_time: nullable(string),
+});
+export type JobSummary = Infer<typeof isJobSummary>;
 
-export function isUploadResponse(value: unknown): value is UploadResponse {
-  return isRecord(value) && typeof value.job_id === 'string' && typeof value.message === 'string';
-}
+export const isJobList = object({ jobs: array(isJobSummary) });
 
-function isNullable(value: unknown, type: 'string' | 'number'): boolean {
-  return value === null || typeof value === type;
-}
-
-export function isJobStatus(value: unknown): value is JobStatus {
-  return (
-    isRecord(value) &&
-    typeof value.job_id === 'string' &&
-    typeof value.status === 'string' &&
-    isNullable(value.error, 'string')
-  );
-}
-
-function hasTimes(value: Record<string, unknown>): boolean {
-  return typeof value.start === 'number' && typeof value.end === 'number';
-}
-
-function isTranscriptSegment(value: unknown): value is TranscriptSegment {
-  return isRecord(value) && hasTimes(value) && typeof value.text === 'string';
-}
-
-function isChapter(value: unknown): value is Chapter {
-  return isRecord(value) && hasTimes(value) && typeof value.title === 'string' && typeof value.summary === 'string';
-}
-
-export function isJobDetails(value: unknown): value is JobDetails {
-  return (
-    isRecord(value) &&
-    typeof value.job_id === 'string' &&
-    typeof value.filename === 'string' &&
-    isNullable(value.title, 'string') &&
-    isNullable(value.duration, 'number') &&
-    typeof value.status === 'string' &&
-    isNullable(value.error, 'string') &&
-    isNullable(value.failed_stage, 'string') &&
-    Array.isArray(value.transcript) &&
-    value.transcript.every(isTranscriptSegment) &&
-    Array.isArray(value.chapters) &&
-    value.chapters.every(isChapter)
-  );
-}
-
-function isJobSummary(value: unknown): value is JobSummary {
-  return (
-    isRecord(value) &&
-    typeof value.job_id === 'string' &&
-    typeof value.title === 'string' &&
-    typeof value.status === 'string' &&
-    typeof value.duration === 'number' &&
-    typeof value.chapters_count === 'number' &&
-    isNullable(value.upload_time, 'string')
-  );
-}
-
-export function isJobList(value: unknown): value is JobList {
-  return isRecord(value) && Array.isArray(value.jobs) && value.jobs.every(isJobSummary);
-}
-
-export function isRetryResponse(value: unknown): value is RetryResponse {
-  return isRecord(value) && typeof value.status === 'string' && typeof value.message === 'string';
-}
+export const isRetryResponse = object({ status: string, message: string });
+export type RetryResponse = Infer<typeof isRetryResponse>;

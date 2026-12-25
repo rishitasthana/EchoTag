@@ -2,14 +2,16 @@ import { ApiError, networkError, readResponse } from './errors';
 import { isUser, type User } from './types';
 
 export const DEFAULT_TIMEOUT_MS = 15_000;
+/** For answers the server has to generate first, such as summaries and quizzes. */
+export const SLOW_TIMEOUT_MS = 5 * 60_000;
 
 export interface ApiCredentials {
   baseUrl: string;
   apiKey: string;
 }
 
-interface RequestOptions<T> {
-  method?: 'GET' | 'POST' | 'PUT';
+export interface RequestOptions<T> {
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   body?: Record<string, unknown>;
   isValid: (value: unknown) => value is T;
   signal?: AbortSignal;
@@ -24,8 +26,14 @@ export function authHeaders(apiKey: string): Record<string, string> {
   return { 'X-API-Key': apiKey };
 }
 
-export async function request<T>(
-  { baseUrl, apiKey }: ApiCredentials,
+export function request<T>({ baseUrl, apiKey }: ApiCredentials, path: string, options: RequestOptions<T>): Promise<T> {
+  return send(baseUrl, authHeaders(apiKey), path, options);
+}
+
+/** Like `request`, for calls that don't use the API key, such as signing in. */
+export async function send<T>(
+  baseUrl: string,
+  authorization: Record<string, string>,
   path: string,
   { method = 'GET', body, isValid, signal, timeoutMs = DEFAULT_TIMEOUT_MS }: RequestOptions<T>,
 ): Promise<T> {
@@ -42,11 +50,9 @@ export async function request<T>(
   let status: number;
   let text: string;
   try {
-    const headers = authHeaders(apiKey);
-    if (body) headers['Content-Type'] = 'application/json';
     const response = await fetch(endpoint(baseUrl, path), {
       method,
-      headers,
+      headers: body ? { ...authorization, 'Content-Type': 'application/json' } : authorization,
       body: body ? JSON.stringify(body) : undefined,
       signal: controller.signal,
     });

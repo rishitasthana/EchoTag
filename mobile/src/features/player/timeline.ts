@@ -28,7 +28,7 @@ export function findActiveIndex(items: readonly Timed[], time: number): number {
 }
 
 /** One flat, time-ordered list, with each chapter heading above the first sentence that starts with or after it. */
-export function buildRows(chapters: readonly Chapter[], segments: readonly TranscriptSegment[]): TranscriptRow[] {
+export function buildRows(chapters: readonly Pick<Chapter, 'start' | 'title'>[], segments: readonly TranscriptSegment[]): TranscriptRow[] {
   const headings = chapters.map(({ start, title }): TranscriptRow => ({ type: 'chapter', start, title }));
   const lines = segments.map(({ start, text }): TranscriptRow => ({ type: 'line', start, text }));
   // Array sort is stable, so on a tie the heading stays above its first sentence.

@@ -3,12 +3,15 @@ export type ApiErrorKind = 'network' | 'timeout' | 'cancelled' | 'http' | 'inval
 export class ApiError extends Error {
   readonly kind: ApiErrorKind;
   readonly status: number | null;
+  /** The server's own explanation, when it sent one. */
+  readonly detail: string | null;
 
-  constructor(kind: ApiErrorKind, message: string, status: number | null = null) {
+  constructor(kind: ApiErrorKind, message: string, status: number | null = null, detail: string | null = null) {
     super(message);
     this.name = 'ApiError';
     this.kind = kind;
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -50,11 +53,12 @@ function fallbackMessage(status: number): string {
 }
 
 export function httpError(status: number, body: string): ApiError {
+  const detail = readDetail(body);
   const message =
     status === 401
       ? 'The server rejected this API key. It may be wrong or revoked.'
-      : (readDetail(body) ?? fallbackMessage(status));
-  return new ApiError('http', message, status);
+      : (detail ?? fallbackMessage(status));
+  return new ApiError('http', message, status, detail);
 }
 
 /** Turns a raw HTTP response into a checked value, or throws an ApiError. */

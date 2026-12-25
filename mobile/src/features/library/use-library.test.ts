@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react-native';
 
 import { ApiError } from '@/api/errors';
 import { listJobs } from '@/api/jobs';
-import type { JobSummary } from '@/api/types';
+import { makeJobSummary } from '@/test/fixtures';
 
 import { useLibrary } from './use-library';
 
@@ -13,7 +13,7 @@ jest.mock('expo-router', () => {
 jest.mock('@/api/jobs', () => ({ listJobs: jest.fn() }));
 
 const credentials = { baseUrl: 'http://server', apiKey: 'etk_test' };
-const job: JobSummary = { job_id: 'j1', title: 'Talk', status: 'done', duration: 60, chapters_count: 2, upload_time: null };
+const job = makeJobSummary();
 
 beforeEach(() => jest.resetAllMocks());
 
