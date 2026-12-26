@@ -12,8 +12,12 @@ worker process and reused across tasks, avoiding the expensive model reload cost
 from __future__ import annotations
 
 import inspect
+import wave
+from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import Any
 
+import numpy as np
 from app.core.config import settings
 from faster_whisper import WhisperModel
 
@@ -108,14 +112,51 @@ def build_whisper_prompt(custom_terms: list[str] | None, max_chars: int | None =
     return f"{prefix}{', '.join(used)}", used
 
 
+# Whisper prepares its whole input in memory at once, which takes several GB for a long recording,
+# so anything longer than one part is transcribed part by part.
+PART_S = 20 * 60
+# Each part ends at the quietest moment in its last seconds, so that no word is cut in half.
+CUT_SEARCH_S = 30
+
+
+def _wav_duration(path: str) -> float:
+    """Length of a PCM WAV in seconds, or 0 when the file isn't one."""
+    try:
+        with wave.open(path, "rb") as wf:
+            return wf.getnframes() / wf.getframerate()
+    except (OSError, EOFError, wave.Error, ZeroDivisionError):
+        return 0.0
+
+
+def _wav_parts(path: str) -> Iterator[tuple[float, np.ndarray]]:
+    """Yield (start in seconds, float32 samples) for consecutive parts of a 16 kHz mono 16-bit WAV."""
+    with wave.open(path, "rb") as wf:
+        rate, total = wf.getframerate(), wf.getnframes()
+        start = 0
+        while start < total:
+            wf.setpos(start)
+            samples = np.frombuffer(wf.readframes(PART_S * rate), dtype=np.int16).astype(np.float32) / 32768.0
+            if start + len(samples) < total:
+                window = rate // 5  # 0.2 s
+                tail_start = len(samples) - CUT_SEARCH_S * rate
+                tail = samples[tail_start:]
+                tail = tail[: len(tail) // window * window].reshape(-1, window)
+                quietest = int(np.argmin((tail * tail).mean(axis=1)))
+                samples = samples[: tail_start + quietest * window + window // 2]
+            yield start / rate, samples
+            start += len(samples)
+
+
 def transcribe(
     audio_path: str | Any,
     model_size: str | None = None,
     task: str = "transcribe",
     custom_terms: list[str] | None = None,
+    on_progress: Callable[[float], None] | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """
     Transcribe audio with optional custom vocabulary prompt biasing and return (segments, words).
+    `on_progress` is called with the fraction of the recording done so far (0 to 1).
     """
     model = get_whisper_model(model_size)
     prompt_str, used_terms = build_whisper_prompt(custom_terms)
@@ -138,35 +179,50 @@ def transcribe(
         ):
             transcribe_kwargs["hotwords"] = ", ".join(used_terms)
 
-    raw_segments, info = model.transcribe(str(audio_path), **transcribe_kwargs)
+    duration = _wav_duration(str(audio_path)) if Path(str(audio_path)).suffix.lower() == ".wav" else 0.0
+    parts: Any = _wav_parts(str(audio_path)) if duration > PART_S else [(0.0, str(audio_path))]
 
     segments: list[dict] = []
     words: list[dict] = []
+    detected_language: str | None = None
+    detected_prob = 1.0
 
-    for seg in raw_segments:
-        text = seg.text.strip()
-        if not text:
-            continue
+    for offset, audio in parts:
+        raw_segments, info = model.transcribe(audio, **transcribe_kwargs)
 
-        segments.append({
-            "start": round(seg.start, 3),
-            "end": round(seg.end, 3),
-            "text": text,
-        })
+        spoken = False
+        for seg in raw_segments:
+            text = seg.text.strip()
+            if not text:
+                continue
+            spoken = True
 
-        # Collect word-level timestamps (in-memory only)
-        if seg.words:
-            for w in seg.words:
-                word_text = w.word.strip()
-                if word_text:
-                    words.append({
-                        "start": round(w.start, 3),
-                        "end": round(w.end, 3),
-                        "word": word_text,
-                    })
+            segments.append({
+                "start": round(offset + seg.start, 3),
+                "end": round(offset + seg.end, 3),
+                "text": text,
+            })
 
-    detected_language = getattr(info, "language", "en") or "en"
-    detected_prob = round(float(getattr(info, "language_probability", 1.0) or 1.0), 3)
+            # Collect word-level timestamps (in-memory only)
+            if seg.words:
+                for w in seg.words:
+                    word_text = w.word.strip()
+                    if word_text:
+                        words.append({
+                            "start": round(offset + w.start, 3),
+                            "end": round(offset + w.end, 3),
+                            "word": word_text,
+                        })
+            if on_progress and duration:
+                on_progress(min(1.0, (offset + seg.end) / duration))
+
+        # The first part with speech decides the language, and later parts keep to it.
+        if detected_language is None and (spoken or duration <= PART_S):
+            detected_language = getattr(info, "language", "en") or "en"
+            detected_prob = round(float(getattr(info, "language_probability", 1.0) or 1.0), 3)
+            transcribe_kwargs["language"] = detected_language
+
+    detected_language = detected_language or "en"
 
     print(
         f"[transcription] Done. {len(segments)} segments, {len(words)} words detected. "

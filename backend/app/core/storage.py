@@ -7,6 +7,7 @@ of `save_upload`, `get_audio_path`, and `delete_audio` — all callers stay the 
 """
 import ipaddress
 import json
+import re
 import shutil
 import socket
 import subprocess
@@ -396,6 +397,12 @@ def validate_media_duration(media_path: Path, max_duration_s: float | None = Non
     return duration
 
 
+def _format_hours(seconds: float) -> str:
+    """8542 -> '2 h 22 min', 14400 -> '4 h'."""
+    hours, minutes = divmod(int(seconds) // 60, 60)
+    return f"{hours} h {minutes} min" if hours and minutes else f"{hours} h" if hours else f"{minutes} min"
+
+
 async def save_remote_url(
     url: str,
     job_id: str,
@@ -426,6 +433,23 @@ async def save_remote_url(
         try:
             import yt_dlp
 
+            def _check_length(info, *, incomplete):
+                """yt-dlp match filter: refuse live streams and over-long videos before downloading them."""
+                if info.get("is_live"):
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        detail="This is a live stream. Import it once the stream has ended.",
+                    )
+                length = float(info.get("duration") or 0.0)
+                if length > settings.MAX_DURATION_S:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        detail=(
+                            f"This video is {_format_hours(length)} long. "
+                            f"The limit is {_format_hours(settings.MAX_DURATION_S)}."
+                        ),
+                    )
+
             def _ytdl_download():
                 ydl_opts = {
                     "format": "bestaudio/best",
@@ -433,11 +457,16 @@ async def save_remote_url(
                     "postprocessors": [{
                         "key": "FFmpegExtractAudio",
                         "preferredcodec": "mp3",
-                        "preferredquality": "192",
+                        "preferredquality": "128",  # Plenty for speech, and a 4-hour video stays near 230 MB
                     }],
                     "quiet": True,
                     "no_warnings": True,
                     "noplaylist": True,
+                    "match_filter": _check_length,
+                    # YouTube refuses many videos unless its player script can be run. Uses whichever is installed.
+                    "js_runtimes": {"deno": {}, "node": {}},
+                    # A missing piece must fail the import rather than leave a silent gap in the recording.
+                    "skip_unavailable_fragments": False,
                 }
                 with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                     info = ydl.extract_info(url, download=True)
@@ -447,8 +476,16 @@ async def save_remote_url(
             if dest.exists() and dest.stat().st_size > 0:
                 derived_title = title_res
                 downloaded = True
+        except HTTPException:
+            raise
         except Exception as yt_err:  # noqa: BLE001
-            print(f"[storage] yt-dlp attempt failed ({yt_err}), falling back to direct HTTP stream")
+            print(f"[storage] yt-dlp failed: {yt_err!r}")
+            # These addresses are web pages, so downloading them directly could never give audio.
+            reason = re.sub(r"\x1b\[[0-9;]*m", "", str(yt_err)).removeprefix("ERROR: ").strip()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Could not download this video. The site answered: {reason[:300]}",
+            ) from yt_err
 
     # 2. Fallback or direct HTTP stream with SSRF-checked manual redirect handling
     if not downloaded:

@@ -26,6 +26,8 @@ class StatusResponse(BaseModel):
     job_id: str
     status: str
     error: str | None = None
+    # Share of the recording transcribed so far (0 to 1), only while status is "transcribing"
+    progress: float | None = None
 
 
 class TranscriptSegment(BaseModel):

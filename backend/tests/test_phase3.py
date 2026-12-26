@@ -1,5 +1,5 @@
 """
-EchoTag — Phase 3 tests: Upload guards (500MB limit & 2-hour duration),
+EchoTag — Phase 3 tests: Upload guards (500MB limit & 4-hour duration),
 Whisper translation task option, and multi-job queue consistency.
 """
 import asyncio
@@ -52,14 +52,15 @@ def test_upload_size_limit_guard():
 
 
 def test_audio_duration_guard():
-    """normalize() raises AudioTooLongError when audio duration exceeds 7200s (2 hours)."""
-    with patch("pipeline.audio_normalizer._get_duration", return_value=7500.0):
+    """normalize() raises AudioTooLongError when audio duration exceeds MAX_DURATION_S."""
+    too_long = settings.MAX_DURATION_S + 300.0
+    with patch("pipeline.audio_normalizer._get_duration", return_value=too_long):
         try:
             normalize("fake_path.wav", "test-job-duration")
             assert False, "Should have raised AudioTooLongError"
         except AudioTooLongError as exc:
-            assert "7200s" in str(exc)
-            assert "2h" in str(exc)
+            assert f"{settings.MAX_DURATION_S}s" in str(exc)
+            assert f"{settings.MAX_DURATION_S // 3600}h" in str(exc)
 
 
 def test_translation_task_option_dispatch():

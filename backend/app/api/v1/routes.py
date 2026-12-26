@@ -530,6 +530,7 @@ async def job_events(
             payload = {
                 "job_id": job_id,
                 "status": current_status,
+                "progress": job.get("transcription_progress") if current_status == "transcribing" else None,
                 "failed_stage": failed_stage,
                 "error": error,
                 "filename": job.get("filename"),
@@ -563,7 +564,12 @@ async def get_status(
 ) -> StatusResponse:
     """Return current processing status for an owned job."""
     job = await require_job_owner(job_id, current_user)
-    return StatusResponse(job_id=job_id, status=job["status"], error=job.get("error"))
+    return StatusResponse(
+        job_id=job_id,
+        status=job["status"],
+        error=job.get("error"),
+        progress=job.get("transcription_progress") if job["status"] == "transcribing" else None,
+    )
 
 
 def _attach_chapter_thumb_urls(job_id: str, chapters: list[dict]) -> list[dict]:

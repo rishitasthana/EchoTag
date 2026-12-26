@@ -104,11 +104,20 @@ async def update_job_status(
     """Update status, error, and failing stage."""
     db = get_database()
     update: dict[str, Any] = {"status": status}
+    if status != "failed":
+        # A retried job must not keep showing how its earlier attempt went.
+        update.update(error=None, failed_stage=None, transcription_progress=None)
     if error is not None:
         update["error"] = error
     if failed_stage is not None:
         update["failed_stage"] = failed_stage
     await db[COLLECTION].update_one({"job_id": job_id}, {"$set": update})
+
+
+async def update_transcription_progress(job_id: str, fraction: float) -> None:
+    """Record the share of the recording transcribed so far (0 to 1). The next status change clears it."""
+    db = get_database()
+    await db[COLLECTION].update_one({"job_id": job_id}, {"$set": {"transcription_progress": round(fraction, 3)}})
 
 
 async def update_job_speakers(job_id: str, old_speaker: str, new_speaker: str) -> bool:

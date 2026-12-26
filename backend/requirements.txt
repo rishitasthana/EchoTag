@@ -33,7 +33,7 @@ transformers>=4.41.0
 librosa>=0.10.0
 pydub>=0.25.1
 soundfile>=0.12.1              # librosa backend for loading audio
-yt-dlp>=2024.0.0               # YouTube & stream URL ingestion
+yt-dlp[default,deno]>=2026.12.12 # YouTube & stream URL ingestion (deno runs the YouTube player script)
 feedparser>=6.0.11             # Podcast RSS feed parsing (Phase 9)
 
 # ── Scientific & Imaging ──────────────────────────────────────────────────────────

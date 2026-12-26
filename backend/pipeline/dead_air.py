@@ -11,7 +11,42 @@ from __future__ import annotations
 from pathlib import Path
 
 import librosa
+import numpy as np
+import soundfile as sf
 from app.core.config import settings
+
+_FRAME = 2048
+_HOP = 512
+_BLOCK_FRAMES = 20_000  # About 10 minutes at 16 kHz, so memory use doesn't grow with the recording
+
+
+def _split_non_silent(audio_path: str | Path) -> tuple[np.ndarray, int, int]:
+    """
+    Same result as `librosa.effects.split`, read block by block instead of loading the whole file.
+    Returns (non-silent [start, end] sample intervals, total samples, sample rate).
+    """
+    pad = _FRAME // 2
+    levels: list[np.ndarray] = []
+    with sf.SoundFile(str(audio_path)) as f:
+        sr, total = f.samplerate, f.frames
+        n_frames = 1 + total // _HOP if total else 0
+        for first in range(0, n_frames, _BLOCK_FRAMES):
+            count = min(_BLOCK_FRAMES, n_frames - first)
+            # Frame i is centred on sample i * hop, with zeros beyond both ends of the file.
+            lo = first * _HOP - pad
+            hi = lo + (count - 1) * _HOP + _FRAME
+            f.seek(max(0, lo))
+            y = f.read(min(total, hi) - max(0, lo), dtype="float32", always_2d=True).mean(axis=1)
+            y = np.pad(y, (max(0, -lo), max(0, hi - total)))
+            levels.append(librosa.feature.rms(y=y, frame_length=_FRAME, hop_length=_HOP, center=False)[0])
+    if not levels:
+        return np.empty((0, 2), dtype=int), total, sr
+
+    rms = np.concatenate(levels)
+    loud = librosa.amplitude_to_db(rms, ref=np.max, top_db=None) > -settings.SILENCE_THRESHOLD_DB
+    edges = np.flatnonzero(np.diff(np.concatenate(([False], loud, [False])).astype(int)))
+    intervals = np.minimum(edges.reshape(-1, 2) * _HOP, total)
+    return intervals, total, sr
 
 
 def detect_dead_air(audio_path: str | Path) -> list[dict]:
@@ -26,24 +61,15 @@ def detect_dead_air(audio_path: str | Path) -> list[dict]:
     Returns:
         List of {start: float, end: float} dicts (seconds).
     """
-    y, sr = librosa.load(str(audio_path), sr=None, mono=True)
-
-    # Find non-silent intervals
-    non_silent = librosa.effects.split(
-        y,
-        top_db=settings.SILENCE_THRESHOLD_DB,
-        frame_length=2048,
-        hop_length=512,
-    )
+    non_silent, total_samples, sr = _split_non_silent(audio_path)
 
     if len(non_silent) == 0:
         # Entire file is silence (edge case)
-        duration = len(y) / sr
+        duration = total_samples / sr
         return [{"start": 0.0, "end": round(duration, 3)}]
 
     # Invert non-silent intervals to find silence stretches
     silence_intervals: list[dict] = []
-    total_samples = len(y)
 
     # Gap before first non-silent region
     if non_silent[0][0] > 0:

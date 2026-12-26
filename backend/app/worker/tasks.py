@@ -21,6 +21,7 @@ exhaustion) are retried up to 3 times with exponential backoff.
 import asyncio
 import contextlib
 import sys
+import time
 from pathlib import Path
 
 from celery.signals import worker_ready
@@ -83,6 +84,7 @@ def process_audio_task(self, job_id: str) -> dict:
         update_job_results,
         update_job_status,
         update_job_transcript,
+        update_transcription_progress,
     )
 
     current_stage = "initialization"
@@ -120,12 +122,24 @@ def process_audio_task(self, job_id: str) -> dict:
         extra_terms = options.get("custom_terms") or []
         combined_terms = [t.get("term", "") for t in saved_vocab] + [str(t) for t in extra_terms]
 
+        last_saved = 0.0
+
+        def _save_progress(fraction: float) -> None:
+            """Record how far transcription is, at most every 5 seconds."""
+            nonlocal last_saved
+            if time.monotonic() - last_saved >= 5:
+                last_saved = time.monotonic()
+                # Only a progress display, so a failed write must not stop the transcription.
+                with contextlib.suppress(Exception):
+                    _run_async(update_transcription_progress(job_id, fraction))
+
         # transcribe() returns TranscriptionResult with segments, words, language, language_probability, vocabulary_used
         tr_res = transcribe(
             normalized_path,
             model_size=model_size,
             task=task,
             custom_terms=combined_terms or None,
+            on_progress=_save_progress,
         )
         segments, words = tr_res.segments, tr_res.words
         detected_lang = getattr(tr_res, "language", "en")
@@ -246,10 +260,9 @@ def process_audio_task(self, job_id: str) -> dict:
             duration=float(sentences[-1]["end"]) if sentences else 0.0,
         )
         try:
-            sentences_with_emb, chapters_with_emb = compute_embeddings(sentences, chapters)
-            sentences = sentences_with_emb
-            chapters = chapters_with_emb
-            _run_async(update_job_transcript(job_id, sentences))
+            # Chapters only: nothing reads sentence embeddings, and a few thousand of them would push
+            # a long recording past MongoDB's 16 MB limit for one document.
+            _, chapters = compute_embeddings([], chapters)
         except Exception as emb_exc:  # noqa: BLE001
             print(f"[tasks] Embeddings generation skipped ({emb_exc})")
 

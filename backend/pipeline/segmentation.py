@@ -261,7 +261,8 @@ def segment(sentences: list[dict]) -> list[dict]:
     elif total_duration < 180:
         effective_min_duration = 18
     else:
-        effective_min_duration = settings.MIN_CHAPTER_DURATION
+        # Long recordings get longer chapters: at most about 60, rather than hundreds of 30-second ones.
+        effective_min_duration = max(settings.MIN_CHAPTER_DURATION, total_duration / 60)
 
     chapters = _merge_short_chapters(chapters, sentences, effective_min_duration)
 

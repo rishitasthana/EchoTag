@@ -52,7 +52,7 @@ class Settings(BaseSettings):
     # ── Upload Guards & Quotas ─────────────────────────────────────────────────
     MAX_UPLOAD_SIZE_MB: int = 500
     # Hard ceiling on audio duration. Files beyond this get an explicit error.
-    MAX_DURATION_S: int = 7200  # 2 hours
+    MAX_DURATION_S: int = 14400  # 4 hours
     USER_MAX_JOBS_PER_DAY: int = 100
     USER_MAX_CONCURRENT_JOBS: int = 5
     USER_MAX_STORAGE_MB: int = 2048

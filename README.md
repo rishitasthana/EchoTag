@@ -62,7 +62,7 @@ flowchart TD
     subgraph API ["FastAPI Backend (/api/v1 & /ws/live)"]
         Auth["auth.py (JWT + Scoped X-API-Key + Rate Limits)"]
         Routes["routes.py (Media 206, Lenses, Search, Clips, Automation, WS)"]
-        Exports["exports.py (Per-Lens PPTX, DOCX, HTML, MD, SRT, VTT, Redaction)"]
+        Exports["exports.py (Per-Lens PPTX, DOCX, Cue Cards, HTML, MD, SRT, VTT, Redaction)"]
     end
 
     subgraph QueueAndStorage ["Storage & Async Workers"]
@@ -112,7 +112,7 @@ Copy `backend/.env.example` to `backend/.env` before running locally or via Dock
 | `SILENCE_THRESHOLD_DB` | `40` | Librosa silence threshold for dead-air detection |
 | `MIN_SILENCE_DURATION_S` | `2.0` | Minimum dead-air stretch in seconds |
 | `MAX_UPLOAD_SIZE_MB` | `500` | Maximum uploaded file size (MB) |
-| `MAX_DURATION_S` | `7200` | Maximum media duration in seconds (2 hours) |
+| `MAX_DURATION_S` | `14400` | Maximum media duration in seconds (4 hours) |
 | `MAX_CLIP_DURATION_S` | `600` | Maximum on-demand FFmpeg clip export length (10 minutes) |
 | `DENSITY_WINDOW_S` | `30` | Window size in seconds for scrubber density heatmap |
 | `WHISPER_PROMPT_MAX_CHARS` | `600` | Character limit for custom vocabulary `initial_prompt` / hotwords |
