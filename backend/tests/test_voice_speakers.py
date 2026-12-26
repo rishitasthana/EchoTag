@@ -60,6 +60,19 @@ def test_short_sentences_join_a_voice_and_do_not_become_speakers(tmp_path):
     assert labels(voice_speakers.label_by_voice(sentences, tmp_path / "a.wav")) == ["1", "2", "1", "2", "2"]
 
 
+def test_a_long_pause_within_a_sentence_is_not_another_speaker(tmp_path):
+    path = tmp_path / "a.wav"
+    before, after = write_wav(path, [("a", 4), ("a", 4)])
+    with wave.open(str(path), "rb") as wav:
+        speech = wav.readframes(wav.getnframes())
+    silence = np.random.default_rng(1).normal(0, 5, 12 * 16000).astype(np.int16).tobytes()
+    with wave.open(str(path), "wb") as wav:
+        wav.setparams((1, 2, 16000, 0, "NONE", ""))
+        wav.writeframes(speech + silence + speech)
+    paused = {**after, "end": after["end"] + 14}
+    assert labels(voice_speakers.label_by_voice([before, paused], path)) == ["1", "1"]
+
+
 def test_a_known_number_of_speakers_is_respected(tmp_path):
     sentences = write_wav(tmp_path / "a.wav", [("a", 3), ("b", 3), ("c", 3)] * 2)
     assert len(set(labels(voice_speakers.label_by_voice(sentences, tmp_path / "a.wav", speakers=2)))) == 2

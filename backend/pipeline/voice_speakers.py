@@ -23,10 +23,13 @@ from app.core.config import settings
 
 RATE = 16000
 MAX_CLIP_S = 5.0            # more audio of the same sentence hardly changes its voiceprint
+MAX_SENTENCE_S = 60.0       # a sentence around a long pause can last minutes, so read only its start
+BLOCK = RATE // 10          # loudness is measured per 0.1 s
+QUIET_SHARE = 0.1           # blocks below this share of the sentence's loud parts are pauses
 MIN_CLUSTER_CLIP_S = 1.5    # shorter clips give unreliable voiceprints, so they don't form groups
 MIN_CLIP_S = 0.4            # shorter still: use the speaker of the sentence before
 MAX_CLUSTERED = 2000        # clustering compares every pair, so a long recording is sampled evenly
-SAME_VOICE_DISTANCE = 0.55  # average cosine distance up to which two groups are the same voice
+SAME_VOICE_DISTANCE = 0.6   # average cosine distance up to which two groups are the same voice. In tests 0.55 to 0.65 all worked
 MIN_SPEAKER_SHARE = 0.03    # smaller groups are usually laughter, music or a noisy sentence
 
 
@@ -86,13 +89,19 @@ def voiceprint(samples: np.ndarray) -> np.ndarray:
 
 
 def _read_clip(wav: wave.Wave_read, start: float, end: float) -> np.ndarray:
-    """The middle of the sentence, where a neighbour's voice is least likely to be heard."""
-    if end - start > MAX_CLIP_S:
-        middle = (start + end) / 2
-        start, end = middle - MAX_CLIP_S / 2, middle + MAX_CLIP_S / 2
-    first = min(max(0, int(start * RATE)), wav.getnframes())
-    wav.setpos(first)
-    return np.frombuffer(wav.readframes(int((end - start) * RATE)), dtype=np.int16).astype(np.float32)
+    """
+    The speech in the middle of the sentence, where a neighbour's voice is least likely to be heard.
+    Pauses are left out: a voiceprint of silence looks like another person.
+    """
+    wav.setpos(min(max(0, int(start * RATE)), wav.getnframes()))
+    seconds = min(end - start, MAX_SENTENCE_S)
+    samples = np.frombuffer(wav.readframes(int(seconds * RATE)), dtype=np.int16).astype(np.float32)
+    blocks = samples[: len(samples) // BLOCK * BLOCK].reshape(-1, BLOCK)
+    if len(blocks):
+        loudness = np.sqrt((blocks ** 2).mean(axis=1))
+        samples = blocks[loudness > QUIET_SHARE * np.percentile(loudness, 90)].ravel()
+    spare = max(0, len(samples) - int(MAX_CLIP_S * RATE)) // 2
+    return samples[spare: len(samples) - spare]
 
 
 # ── Groups ────────────────────────────────────────────────────────────────────
