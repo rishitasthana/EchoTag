@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 import secrets
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.concurrency import run_in_threadpool
@@ -75,6 +76,7 @@ from app.models.user import (
     set_totp_pending_secret,
     update_user_profile,
 )
+from app.models.workspace import ROLE_RANK, job_role
 from app.services.demo_seed import ensure_demo_recording
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -213,6 +215,25 @@ async def require_job_owner(job_id: str, current_user: dict) -> dict:
     return get_owned_resource_or_404(job, current_user, label="Job")
 
 
+async def require_job_role(job_id: str, current_user: dict, minimum: Literal["viewer", "editor"] = "viewer") -> dict:
+    """
+    Fetch a recording that belongs to the user or is shared with them through a workspace.
+    404 when they can't see it at all, 403 when they can see it but their role is too low.
+    The returned job carries their role as `access_role`.
+    """
+    job = await get_job(job_id)
+    role = await job_role(job, current_user.get("user_id") or "") if job else None
+    if job is None or role is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
+    if ROLE_RANK[role] < ROLE_RANK[minimum]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can view this recording but not change it. Ask a workspace owner for the editor role.",
+        )
+    job["access_role"] = role
+    return job
+
+
 async def resolve_authorized_job(
     job_id: str,
     *,
@@ -276,8 +297,7 @@ async def resolve_authorized_job(
             detail=f"API key lacks required '{require_scope}' scope.",
         )
 
-    job = await get_job(job_id)
-    return get_owned_resource_or_404(job, user, label="Job")
+    return await require_job_role(job_id, user)
 
 
 async def _issue_session_response(
@@ -604,9 +624,7 @@ async def mint_stream_token(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="job_id is required when minting a media stream token.",
             )
-        job = await get_job(payload.job_id)
-        if job is None or job.get("user_id") != current_user.get("user_id"):
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
+        await require_job_role(payload.job_id, current_user)
         ttl = int(settings.STREAM_MEDIA_TOKEN_TTL_SECONDS)
     else:
         if payload.job_id is not None:

@@ -160,7 +160,8 @@ async def update_job_speakers(job_id: str, old_speaker: str, new_speaker: str) -
                 "speakers": unique_speakers,
                 "speakers_count": len(unique_speakers),
                 "sentiment_timeline": refreshed_sentiment,
-            }
+            },
+            **STALE_PASSAGES,
         },
     )
     return True
@@ -192,11 +193,15 @@ async def find_job_by_hash(file_hash: str, user_id: str | None = None) -> dict[s
     return await db[COLLECTION].find_one(query, {"_id": 0})
 
 
+# Added to every transcript change: the passages stored for library questions no longer match the text.
+STALE_PASSAGES: dict[str, Any] = {"$unset": {"rag_index": ""}, "$inc": {"rag_rev": 1}}
+
+
 async def update_job_transcript(job_id: str, transcript: list[dict]) -> None:
     db = get_database()
     await db[COLLECTION].update_one(
         {"job_id": job_id},
-        {"$set": {"transcript": transcript}},
+        {"$set": {"transcript": transcript}, **STALE_PASSAGES},
     )
 
 
@@ -410,28 +415,38 @@ async def update_job_language(job_id: str, language: str, language_probability: 
     )
 
 
-async def update_job_progress(job_id: str, position: float) -> None:
-    """Save audio playback position for resume / continue listening."""
+async def update_job_progress(job_id: str, position: float, member_id: str | None = None) -> None:
+    """
+    Save audio playback position for resume / continue listening.
+    `member_id` is for someone the recording is shared with, whose place is kept apart from the owner's.
+    """
     db = get_database()
+    field = f"member_positions.{member_id}" if member_id else "playback_position"
     await db[COLLECTION].update_one(
         {"job_id": job_id},
-        {"$set": {"playback_position": round(max(0.0, float(position)), 2)}},
+        {"$set": {field: round(max(0.0, float(position)), 2)}},
     )
 
 
-async def list_jobs(user_id: str | None = None, skip: int = 0, limit: int = 50) -> list[dict[str, Any]]:
+async def list_jobs(
+    user_id: str | None = None,
+    skip: int = 0,
+    limit: int = 50,
+    workspace_id: str | None = None,
+) -> list[dict[str, Any]]:
     """
     List jobs, newest first, enriched with accurate titles, duration,
     actual chapter counts, detected language, and real error/failure stages.
     If user_id is provided, only return jobs belonging to that user.
-    If user_id is None, return empty list (logged-out visitors see 0 recordings).
+    With workspace_id instead, return the jobs shared with that workspace. The caller checks membership.
+    If neither is given, return empty list (logged-out visitors see 0 recordings).
     Recordings with no user_id are never returned.
     """
-    if not user_id:
+    if not user_id and not workspace_id:
         return []
 
     db = get_database()
-    query: dict[str, Any] = {"user_id": user_id}
+    query: dict[str, Any] = {"user_id": user_id} if user_id else {"workspace_ids": workspace_id}
 
     projection = {
         "_id": 0,
@@ -525,6 +540,7 @@ async def list_jobs(user_id: str | None = None, skip: int = 0, limit: int = 50) 
 async def delete_job(job_id: str) -> bool:
     """Delete a job document. Returns True if a document was deleted."""
     db = get_database()
+    await db["passages"].delete_many({"job_id": job_id})
     result = await db[COLLECTION].delete_one({"job_id": job_id})
     return result.deleted_count > 0
 

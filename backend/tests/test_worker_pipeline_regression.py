@@ -34,7 +34,7 @@ def test_worker_task_imports_pipeline_when_backend_root_removed_from_sys_path():
         with (
             patch("app.models.job.get_job", new=lambda *_a, **_kw: None),
             patch("app.models.job.update_job_status", new=lambda *_a, **_kw: None),
-            patch("app.worker.tasks._run_async", side_effect=[fake_job, None, None]),
+            patch("app.worker.tasks._run_async", side_effect=[fake_job, *[None] * 6]),
         ):
             # If pipeline.* fails to import, process_audio_task retries/raises ModuleNotFoundError
             try:

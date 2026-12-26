@@ -116,8 +116,12 @@ class JobResult(BaseModel):
     density_series: dict[str, Any] = {}
     diarization_mode: str = "speaker_turns"
     diarization_notice: str | None = None
+    speaker_detection: dict[str, Any] | None = None  # app/services/speaker_detection.py
     sentiment_timeline: dict[str, Any] = {}
     pii_redaction: dict[str, Any] = {}
+    # What the signed-in user may do: owner, editor or viewer. Public links are read-only.
+    access_role: Literal["owner", "editor", "viewer"] = "viewer"
+    workspace_ids: list[str] = []
 
 
 class JobSummaryItem(BaseModel):
@@ -169,6 +173,11 @@ class RenameSpeakerRequest(BaseModel):
     new_speaker: str
 
 
+class DetectSpeakersRequest(BaseModel):
+    # How many people speak, when the user knows. Otherwise it is worked out from the voices.
+    speakers: int | None = Field(default=None, ge=1, le=20)
+
+
 class AskQuestionRequest(BaseModel):
     question: str
     speaker: str | None = None
@@ -188,6 +197,32 @@ class AskQuestionResponse(BaseModel):
     citations: list[Citation] = []
     confidence: float = 1.0
     speaker_filter: str | None = None
+
+
+class AskLibraryRequest(BaseModel):
+    question: str = Field(..., min_length=3, max_length=500)
+    # Limits the search to one workspace. Without it, everything the user can see is searched.
+    workspace_id: str | None = Field(default=None, max_length=64)
+
+
+class LibraryCitation(BaseModel):
+    number: int  # the [n] in the answer
+    job_id: str
+    recording_title: str
+    chapter_title: str | None = None
+    speaker: str | None = None
+    start: float
+    end: float
+    time_formatted: str
+    snippet: str
+    score: float
+
+
+class AskLibraryResponse(BaseModel):
+    answer: str
+    citations: list[LibraryCitation] = []
+    engine: str = "local"  # local | gemini | openai
+    recordings_searched: int = 0
 
 
 class SemanticSearchResult(BaseModel):

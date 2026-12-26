@@ -76,7 +76,7 @@ def test_chapter_edit_offloads_cpu_work_via_to_thread() -> None:
 
     payload = UpdateChaptersRequest(action="rename", chapter_id="ch-0", title="Renamed A")
     with (
-        patch("app.api.v1.routes.get_job", new=AsyncMock(return_value=job_doc)),
+        patch("app.api.v1.auth.get_job", new=AsyncMock(return_value=job_doc)),
         patch("app.api.v1.routes.update_job_chapters_and_lenses", new=AsyncMock()),
         patch("app.api.v1.routes.asyncio.to_thread", side_effect=_spy_to_thread),
     ):

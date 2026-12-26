@@ -71,6 +71,7 @@ from pipeline.qa_engine import ask_recording, search_all_recordings
 from pipeline.sentiment import analyze_sentiment_timeline
 from pipeline.summary_variants import SummaryLength, generate_summary_variant
 from pipeline.thumbnails import generate_chapter_thumbnails
+from pipeline.voice_speakers import is_available as voice_model_available
 from pydantic import ValidationError
 
 from app.api.v1.auth import (
@@ -79,11 +80,14 @@ from app.api.v1.auth import (
     get_owned_resource_or_404,
     require_current_user,
     require_job_owner,
+    require_job_role,
     require_non_demo_user,
     resolve_authorized_job,
 )
 from app.api.v1.auth import router as auth_router
 from app.api.v1.exports import router as export_router
+from app.api.v1.library import router as library_router
+from app.api.v1.monitoring import router as monitoring_router
 from app.api.v1.schemas import (
     ApiKeyCreatedResponse,
     ApiKeyCreateRequest,
@@ -95,6 +99,7 @@ from app.api.v1.schemas import (
     CompareRequest,
     CompareResponse,
     CreatePlaylistRequest,
+    DetectSpeakersRequest,
     EntitiesIndexResponse,
     EntityMentionsResponse,
     GenerateLensRequest,
@@ -137,6 +142,7 @@ from app.api.v1.schemas import (
     WebhookItem,
     WebhookListResponse,
 )
+from app.api.v1.workspaces import router as workspaces_router
 from app.core.config import settings
 from app.core.database import get_database
 from app.core.logging_config import audit_log
@@ -181,6 +187,7 @@ from app.models.job import (
     update_job_status,
     update_job_summary_variant,
     update_job_title,
+    update_job_transcript,
 )
 from app.models.playlist import (
     create_playlist,
@@ -210,6 +217,8 @@ from app.models.webhook import (
     list_webhook_deliveries,
     list_webhooks,
 )
+from app.models.workspace import visible_jobs_query
+from app.services import speaker_detection
 from app.services.integrations import (
     export_job_to_notion,
     export_markdown_to_notion,
@@ -228,6 +237,9 @@ stream_router = APIRouter()
 private_router = APIRouter(dependencies=[Depends(require_current_user)])
 router.include_router(export_router)
 router.include_router(auth_router)
+router.include_router(library_router)
+router.include_router(workspaces_router)
+router.include_router(monitoring_router)
 
 
 def _client_ip(request: Request) -> str:
@@ -563,7 +575,7 @@ async def get_status(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ) -> StatusResponse:
     """Return current processing status for an owned job."""
-    job = await require_job_owner(job_id, current_user)
+    job = await require_job_role(job_id, current_user)
     return StatusResponse(
         job_id=job_id,
         status=job["status"],
@@ -650,7 +662,12 @@ async def get_results(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ) -> JobResult:
     """Return full job document for the owner, optionally applying PII redaction on the response view."""
-    job = await require_job_owner(job_id, current_user)
+    job = await require_job_role(job_id, current_user)
+    if job["access_role"] != "owner":
+        # The public link is the owner's to give out, and each person has their own place in the recording.
+        job["share_token"] = None
+        job["workspace_ids"] = []
+        job["playback_position"] = (job.get("member_positions") or {}).get(current_user["user_id"], 0.0)
     enriched = _enrich_job_payload(job)
     if redact:
         enriched = redact_job_payload(enriched)
@@ -762,7 +779,7 @@ async def ask_job_question(
     """Ground-truth semantic Q&A over an owned recording's transcript with timestamp citations."""
     check_rate_limit(f"ask:{current_user['user_id']}", settings.ASK_RATE_LIMIT_PER_MIN)
 
-    job = await require_job_owner(job_id, current_user)
+    job = await require_job_role(job_id, current_user)
     if job["status"] != "done":
         raise HTTPException(status_code=400, detail="Recording is not yet fully processed.")
 
@@ -780,10 +797,10 @@ async def search_recordings(
     q: str = Query(..., min_length=1),
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ) -> SemanticSearchResponse:
-    """Search semantically across the authenticated user's completed recordings."""
+    """Search semantically across the user's completed recordings and those shared with them."""
     db = get_database()
     cursor = db["jobs"].find(
-        {"status": "done", "user_id": current_user["user_id"]},
+        {"$and": [{"status": "done"}, await visible_jobs_query(current_user["user_id"])]},
         {"_id": 0, "job_id": 1, "filename": 1, "title": 1, "chapters": 1, "transcript": 1},
     )
     done_jobs = await cursor.to_list(length=100)
@@ -850,7 +867,7 @@ async def _apply_and_persist_chapter_edit(
     payload: UpdateChaptersRequest,
     current_user: dict,
 ):
-    job = get_owned_resource_or_404(await get_job(job_id), current_user, label="Job")
+    job = await require_job_role(job_id, current_user, "editor")
 
     chapters_payload = [ch.model_dump() for ch in payload.chapters] if payload.chapters is not None else None
     try:
@@ -992,14 +1009,9 @@ async def update_transcript(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ):
     """Update edited transcript sentences for an owned job."""
-    await require_job_owner(job_id, current_user)
+    await require_job_role(job_id, current_user, "editor")
 
-    db = get_database()
-    transcript_data = [seg.model_dump() for seg in payload.transcript]
-    await db["jobs"].update_one(
-        {"job_id": job_id},
-        {"$set": {"transcript": transcript_data}},
-    )
+    await update_job_transcript(job_id, [seg.model_dump() for seg in payload.transcript])
     return {"status": "ok", "message": "Transcript updated successfully"}
 
 
@@ -1010,12 +1022,41 @@ async def rename_speaker(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ):
     """Rename a speaker across all segments in an owned recording."""
-    await require_job_owner(job_id, current_user)
+    await require_job_role(job_id, current_user, "editor")
 
     success = await update_job_speakers(job_id, payload.old_speaker, payload.new_speaker)
     if not success:
         raise HTTPException(status_code=400, detail="Could not update speaker.")
     return {"status": "ok", "message": f"Renamed '{payload.old_speaker}' to '{payload.new_speaker}'"}
+
+
+@private_router.post("/jobs/{job_id}/speakers/detect", status_code=status.HTTP_202_ACCEPTED)
+async def detect_speakers(
+    job_id: str,
+    payload: DetectSpeakersRequest,
+    current_user: dict = Depends(require_current_user),  # noqa: B008
+):
+    """Recognise the speakers by voice again. Replaces the current labels, including names given by hand."""
+    check_rate_limit(f"lens_gen:{current_user['user_id']}", settings.LENS_RATE_LIMIT_PER_MIN)
+    job = await require_job_role(job_id, current_user, "editor")
+    if job.get("status") != "done" or not job.get("transcript"):
+        raise HTTPException(status_code=409, detail="This recording has no finished transcript yet.")
+    if not voice_model_available():
+        raise HTTPException(status_code=503, detail=speaker_detection.model_missing_message())
+    if not await speaker_detection.claim(job_id):
+        raise HTTPException(status_code=409, detail="The speakers are already being recognised.")
+    speaker_detection.start(job_id, payload.speakers)
+    return {"status": "ok"}
+
+
+@private_router.get("/jobs/{job_id}/speakers/detect")
+async def get_speaker_detection(
+    job_id: str,
+    current_user: dict = Depends(require_current_user),  # noqa: B008
+):
+    """How speaker recognition is going: status (running, done or failed), progress and error."""
+    job = await require_job_role(job_id, current_user)
+    return job.get("speaker_detection") or {"status": "idle", "progress": 0.0, "error": None}
 
 
 @private_router.put("/jobs/{job_id}/progress")
@@ -1025,9 +1066,10 @@ async def update_progress(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ):
     """Save audio playback position for an owned recording."""
-    await require_job_owner(job_id, current_user)
+    job = await require_job_role(job_id, current_user)
 
-    await update_job_progress(job_id, payload.position)
+    is_owner = job["access_role"] == "owner"
+    await update_job_progress(job_id, payload.position, member_id=None if is_owner else current_user["user_id"])
     return {"status": "ok", "playback_position": payload.position}
 
 
@@ -1039,7 +1081,7 @@ async def update_action_item(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ):
     """Toggle action item completion state on an owned recording."""
-    await require_job_owner(job_id, current_user)
+    await require_job_role(job_id, current_user, "editor")
 
     updated_items = await update_job_action_item(job_id, idx, payload.done)
     if updated_items is None:
@@ -1059,7 +1101,7 @@ async def update_title(
     if not trimmed:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Title cannot be empty.")
 
-    await require_job_owner(job_id, current_user)
+    await require_job_role(job_id, current_user, "editor")
 
     await update_job_title(job_id, trimmed)
     return {"status": "ok", "title": trimmed}
@@ -1107,7 +1149,7 @@ async def generate_job_lens(
     """Generate or partially regenerate a specific lens (`overview|study|meeting|podcast`) for an owned job."""
     check_rate_limit(f"lens_gen:{current_user['user_id']}", settings.LENS_RATE_LIMIT_PER_MIN)
 
-    job = await require_job_owner(job_id, current_user)
+    job = await require_job_role(job_id, current_user, "editor")
     if job.get("status") != "done":
         raise HTTPException(status_code=400, detail="Recording is not finished processing yet.")
 
@@ -1133,7 +1175,7 @@ async def get_job_lens(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ) -> LensEnvelopeResponse:
     """Retrieve stored lens output (`overview|study|meeting|podcast`) for an owned job."""
-    job = await require_job_owner(job_id, current_user)
+    job = await require_job_role(job_id, current_user)
 
     lens_outputs = job.get("lens_outputs") or {}
     envelope = lens_outputs.get(lens)
@@ -1156,7 +1198,7 @@ async def set_job_lens(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ):
     """Persist the active viewing lens (`overview|study|meeting|podcast`) for an owned job."""
-    await require_job_owner(job_id, current_user)
+    await require_job_role(job_id, current_user, "editor")
 
     await update_job_lens(job_id, payload.lens)
     return {"status": "ok", "lens": payload.lens}
@@ -1170,7 +1212,7 @@ async def regenerate_study_guide(
     """Alias for the `study` lens generator, kept backward-compatible."""
     check_rate_limit(f"lens_gen:{current_user['user_id']}", settings.LENS_RATE_LIMIT_PER_MIN)
 
-    job = await require_job_owner(job_id, current_user)
+    job = await require_job_role(job_id, current_user, "editor")
     if job.get("status") != "done":
         raise HTTPException(status_code=400, detail="Recording is not finished processing yet.")
 
@@ -1185,6 +1227,7 @@ async def get_shared_recording(token: str, redact: bool = Query(False)) -> JobRe
     job = await get_job_by_share_token(token)
     if not job:
         raise HTTPException(status_code=404, detail="Shared recording link not found or expired.")
+    job["workspace_ids"] = []
     enriched = _enrich_job_payload(job)
     if redact:
         enriched = redact_job_payload(enriched)
@@ -1267,7 +1310,7 @@ async def get_related_chapters(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ) -> RelatedChaptersResponse:
     """Return semantically similar chapters from the authenticated user's OTHER recordings."""
-    job = await require_job_owner(job_id, current_user)
+    job = await require_job_role(job_id, current_user)
 
     chapters = ensure_chapter_ids(job.get("chapters") or [])
     target_ch = next((c for c in chapters if c["chapter_id"] == chapter_id), None)
@@ -1355,7 +1398,7 @@ async def get_job_summary_variant(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ) -> SummaryVariantResponse:
     """Return a cached or generated (`tldr | bullets | detailed`) summary with optional translation."""
-    job = await require_job_owner(job_id, current_user)
+    job = await require_job_role(job_id, current_user)
     if job.get("status") != "done":
         raise HTTPException(status_code=409, detail="Recording is not yet finished processing.")
 
@@ -1377,7 +1420,7 @@ async def export_job_clip(
     current_user: dict = Depends(require_current_user),  # noqa: B008
 ):
     """Extract a bounded audio/video clip (`[start, end]`, max 10 min) for an owned recording."""
-    job = await require_job_owner(job_id, current_user)
+    job = await require_job_role(job_id, current_user)
     if job.get("status") != "done":
         raise HTTPException(status_code=409, detail="Recording is not finished processing yet.")
 
@@ -1520,8 +1563,8 @@ async def compare_two_recordings(
     if not id_a or not id_b or id_a == id_b:
         raise HTTPException(status_code=422, detail="Provide two distinct recording IDs to compare.")
 
-    job_a = await require_job_owner(id_a, current_user)
-    job_b = await require_job_owner(id_b, current_user)
+    job_a = await require_job_role(id_a, current_user)
+    job_b = await require_job_role(id_b, current_user)
 
     if job_a.get("status") != "done" or job_b.get("status") != "done":
         raise HTTPException(status_code=409, detail="Both recordings must finish processing before comparison.")

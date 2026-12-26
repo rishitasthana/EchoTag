@@ -41,10 +41,11 @@ def _ensure_backend_on_path() -> None:
 
 _ensure_backend_on_path()
 
-# Absolute uploads root — avoids CWD-relative Path("uploads") ambiguity.
-_uploads_root = _backend_root / "uploads"
-
+from app.core.config import settings
 from app.worker.celery_app import celery_app
+
+# Absolute uploads root — avoids CWD-relative Path("uploads") ambiguity.
+_uploads_root = (_backend_root / settings.UPLOAD_DIR).resolve()
 
 
 def _run_async(coro):
@@ -58,6 +59,14 @@ def _run_async(coro):
     finally:
         close_client_for_loop(loop)
         loop.close()
+
+
+def _finish_run(run, error: str | None = None) -> None:
+    """Save how long a run took. Monitoring must never stop a recording from being processed."""
+    from app.models.job_run import finish_run
+
+    with contextlib.suppress(Exception):
+        _run_async(finish_run(run.run_id, run.finished(error)))
 
 
 @celery_app.task(
@@ -86,36 +95,45 @@ def process_audio_task(self, job_id: str) -> dict:
         update_job_transcript,
         update_transcription_progress,
     )
+    from app.models.job_run import RunTimer, insert_run
 
     current_stage = "initialization"
+    run: RunTimer | None = None
     try:
         # ── Load job to get the original audio path ────────────────────────────
         job = _run_async(get_job(job_id))
         if job is None:
             raise ValueError(f"Job {job_id} not found in MongoDB.")
 
+        run = RunTimer(job)
+        with contextlib.suppress(Exception):  # monitoring must never stop a recording from being processed
+            _run_async(insert_run(run.started()))
+
         original_path = _uploads_root / job_id / job["original_path"]
 
         # ── Stage 0.5: Audio Normalisation ────────────────────────────────────
         current_stage = "normalization"
+        run.stage(current_stage)
         _run_async(update_job_status(job_id, "transcribing"))  # first visible status
         from pipeline.audio_normalizer import AudioTooLongError, normalize
         try:
             normalized_path = normalize(original_path, job_id)
         except AudioTooLongError as e:
             _run_async(update_job_status(job_id, "failed", error=str(e), failed_stage="normalization"))
+            _finish_run(run, error=str(e))
             return {"job_id": job_id, "status": "failed"}
 
         # ── Stage 1: Transcription ─────────────────────────────────────────────
         current_stage = "transcription"
+        run.stage(current_stage)
         from pipeline.transcription import transcribe
 
-        from app.core.config import settings
         from app.models.vocabulary import list_vocabulary_terms
 
         options = job.get("options") or {}
         model_size = options.get("whisper_model") or settings.WHISPER_MODEL_SIZE
         task = options.get("task", "transcribe")
+        run.model = model_size
 
         user_id = job.get("user_id")
         saved_vocab = _run_async(list_vocabulary_terms(user_id)) if user_id else []
@@ -149,6 +167,7 @@ def process_audio_task(self, job_id: str) -> dict:
 
         # ── Stage 1b: Sentence Splitting & Speaker Turn Detection ──────────────
         current_stage = "speaker_tagging"
+        run.stage(current_stage)
         from pipeline.sentence_splitter import split_into_sentences
         sentences = split_into_sentences(segments)
 
@@ -172,6 +191,7 @@ def process_audio_task(self, job_id: str) -> dict:
 
         # ── Stage 2: Semantic Segmentation ────────────────────────────────────
         current_stage = "segmentation"
+        run.stage(current_stage)
         _run_async(update_job_status(job_id, "segmenting"))
         enable_chapters = options.get("enable_chaptering", True)
         if enable_chapters:
@@ -190,6 +210,7 @@ def process_audio_task(self, job_id: str) -> dict:
 
         # ── Stage 3: Summarization, AI Smart Tags & Action Items ──────────────
         current_stage = "summarization"
+        run.stage(current_stage)
         _run_async(update_job_status(job_id, "summarizing"))
         from pipeline.summarization import extract_tags, summarize
 
@@ -215,6 +236,7 @@ def process_audio_task(self, job_id: str) -> dict:
 
         # ── Stage 4a: Filler Word Detection ───────────────────────────────────
         current_stage = "audio_analysis"
+        run.stage(current_stage)
         enable_fillers = options.get("enable_fillers", True)
         if enable_fillers:
             from pipeline.filler_detection import detect_fillers
@@ -227,6 +249,7 @@ def process_audio_task(self, job_id: str) -> dict:
 
         # ── Stage 5a: Highlight Clip Generation ───────────────────────────────
         current_stage = "highlight_generation"
+        run.stage(current_stage)
         from pipeline.highlight_clip import generate_highlight_clip
         highlight_filename = generate_highlight_clip(
             job_id, chapters, sentences,
@@ -236,6 +259,7 @@ def process_audio_task(self, job_id: str) -> dict:
 
         # ── Stage 5b: Chapter Thumbnails, Density, Entities, Embeddings & Lens ─
         current_stage = "lens_generation"
+        run.stage(current_stage)
         from pipeline.density import compute_density_series
         from pipeline.embeddings import compute_embeddings
         from pipeline.entities import extract_chapter_entities
@@ -297,6 +321,7 @@ def process_audio_task(self, job_id: str) -> dict:
         exec_summary = (overview_env.get("items") or {}).get("summary")
 
         current_stage = "persistence"
+        run.stage(current_stage)
         _run_async(update_job_results(
             job_id,
             chapters=chapters,
@@ -317,6 +342,16 @@ def process_audio_task(self, job_id: str) -> dict:
             duration=total_dur,
         ))
         _run_async(update_job_status(job_id, "done"))
+        run.audio_seconds = total_dur
+        _finish_run(run)
+
+        try:
+            from app.services.library_index import index_recording
+
+            _run_async(index_recording(job_id))
+        except Exception as index_exc:  # noqa: BLE001
+            # The first question that needs this recording builds its passages instead.
+            print(f"[tasks] Library passages skipped for {job_id}: {index_exc}")
 
         user_id = job.get("user_id")
         if user_id:
@@ -367,6 +402,8 @@ def process_audio_task(self, job_id: str) -> dict:
         error_msg = f"{type(exc).__name__}: {exc}"
         print(f"[tasks] Job {job_id} FAILED at stage '{current_stage}': {error_msg}")
         _run_async(update_job_status(job_id, "failed", error=error_msg, failed_stage=current_stage))
+        if run and not run.is_finished:
+            _finish_run(run, error=error_msg)
 
         try:
             from app.models.job import get_job as _get_job_for_hook
@@ -461,6 +498,7 @@ def poll_watch_dir_task() -> dict:
 async def recover_worker_interrupted_jobs() -> int:
     """Mark mid-flight processing jobs as failed on worker restart unless actively running elsewhere."""
     from app.core.database import get_database
+    from app.models.job_run import fail_interrupted_runs
 
     active_job_ids: set[str] = set()
     with contextlib.suppress(Exception):
@@ -493,6 +531,7 @@ async def recover_worker_interrupted_jobs() -> int:
             }
         },
     )
+    await fail_interrupted_runs(except_job_ids=sorted(active_job_ids))
     return int(res.modified_count)
 
 

@@ -103,13 +103,18 @@ class Settings(BaseSettings):
     # If set in .env, enables LLM-enhanced explanations, notes, cue cards & MCQs.
     # Leave blank to run 100% locally/offline with built-in NLP models.
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.0-flash"
+    GEMINI_MODEL: str = "gemini-3.6-flash"
     OPENAI_API_KEY: str = ""
     OPENAI_MODEL: str = "gpt-4o-mini"
 
     # ── Knowledge Layer & Optional NLP Flags (Phase 6 & 8) ────────────────────
     ENABLE_SPACY_NER: bool = False
     SPACY_MODEL: str = "en_core_web_sm"
+    # Voice model for speaker labels. Get it with: python -m scripts.download_speaker_model
+    # Without the file, speakers are guessed from pauses.
+    SPEAKER_MODEL_PATH: Path = (
+        Path(__file__).resolve().parents[2] / "models" / "wespeaker_en_voxceleb_CAM++.onnx"
+    )
     ENABLE_PYANNOTE: bool = False
     HF_TOKEN: str = ""
     ENABLE_SENTIMENT_MODEL: bool = False

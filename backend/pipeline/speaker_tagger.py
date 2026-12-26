@@ -1,9 +1,12 @@
 """
-EchoTag — Speaker Turn Tagging & Optional Neural Diarization (pyannote.audio).
+EchoTag — Speaker labels for a new recording.
 
-When `ENABLE_PYANNOTE=true`, `HF_TOKEN` is configured, and `pyannote.audio` is
-installed, lazy-imports pyannote to perform neural diarization. Otherwise falls
-back gracefully to pause-based "Speaker turns" with a clear UI status notice.
+By default speakers are recognised by voice (pipeline/voice_speakers.py), or guessed from pauses
+("Speaker turns") when that model is not installed.
+
+When the user asks for pyannote, `ENABLE_PYANNOTE=true`, `HF_TOKEN` is configured, and `pyannote.audio` is
+installed, pyannote is used instead. If any of that is missing, the result is pause-based "Speaker turns"
+with a clear UI status notice.
 """
 from __future__ import annotations
 
@@ -45,6 +48,28 @@ def _format_speaker_label(raw_label: str, label_map: dict[str, str]) -> str:
     return label_map[raw_label]
 
 
+def _by_voice_or_pauses(
+    sentences: list[dict[str, Any]],
+    audio_path: str | Path | None,
+    silence_threshold_s: float,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Recognise speakers by voice when the model is installed, and guess them from pauses otherwise."""
+    from pipeline import voice_speakers
+
+    notice = None
+    if audio_path and voice_speakers.is_available():
+        try:
+            tagged = voice_speakers.label_by_voice(sentences, audio_path)
+            return tagged, {"mode": "voice", "label": "Recognised by voice", "notice": None}
+        except Exception as exc:  # noqa: BLE001
+            print(f"[speaker_tagger] Voice recognition failed: {type(exc).__name__}: {exc}")
+            notice = "The voices could not be recognised, so speakers are guessed from pauses."
+    return (
+        tag_speakers(sentences, silence_threshold_s=silence_threshold_s),
+        {"mode": "speaker_turns", "label": "Speaker turns", "notice": notice},
+    )
+
+
 def diarize_speakers(
     sentences: list[dict[str, Any]],
     audio_path: str | Path | None = None,
@@ -52,17 +77,14 @@ def diarize_speakers(
     silence_threshold_s: float = 1.2,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """
-    Diarize `sentences` with optional pyannote.audio when enabled + authenticated + available;
-    otherwise fall back cleanly to pause-based Speaker turns with metadata.
+    Label `sentences` by voice, or with pyannote.audio when requested + enabled + authenticated + available.
+    Falls back cleanly to pause-based Speaker turns with metadata.
     """
     if not sentences:
         return [], {"mode": "speaker_turns", "label": "Speaker turns", "notice": None}
 
     if not use_pyannote:
-        return (
-            tag_speakers(sentences, silence_threshold_s=silence_threshold_s),
-            {"mode": "speaker_turns", "label": "Speaker turns", "notice": None},
-        )
+        return _by_voice_or_pauses(sentences, audio_path, silence_threshold_s)
 
     if not settings.ENABLE_PYANNOTE:
         return (

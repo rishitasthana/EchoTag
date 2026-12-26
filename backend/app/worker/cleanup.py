@@ -19,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 
 from app.core.config import settings
 from app.core.database import get_database
+from app.models.job import delete_job
 from app.worker.celery_app import celery_app
 
 
@@ -49,8 +50,8 @@ async def _delete_expired():
         if job_dir.exists():
             shutil.rmtree(job_dir)
 
-        # Remove MongoDB document
-        await db["jobs"].delete_one({"job_id": job_id})
+        # Remove MongoDB documents
+        await delete_job(job_id)
         deleted_count += 1
 
     return deleted_count

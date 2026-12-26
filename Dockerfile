@@ -76,6 +76,8 @@ RUN groupadd -r echotag && useradd -r -g echotag -d /app -s /sbin/nologin echota
 
 # Copy backend source & built frontend assets
 COPY backend/ ./
+# Voice model for speaker labels
+RUN python -m scripts.download_speaker_model
 COPY --from=frontend-build /app/frontend/dist ./static
 
 RUN mkdir -p uploads watch_dir /opt/hf_cache/hub/.locks && \

@@ -1,6 +1,7 @@
 """
 EchoTag — FastAPI application entry point.
 """
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, WebSocket
@@ -13,9 +14,16 @@ from app.api.v1.routes import router as v1_router
 from app.core.config import settings
 from app.core.database import close_database, get_database
 from app.core.logging_config import install_log_redaction
+from app.core.request_metrics import record_request
 from app.core.security import validate_production_secrets
+from app.models.job_run import ensure_job_run_indexes, fail_interrupted_runs
 from app.models.session import ensure_session_indexes
 from app.models.stream_token import ensure_stream_token_indexes
+from app.models.workspace import ensure_workspace_indexes
+from app.services.library_index import ensure_passage_indexes
+from app.services.speaker_detection import (
+    fail_interrupted as fail_interrupted_detection,
+)
 
 install_log_redaction()
 
@@ -33,6 +41,8 @@ async def recover_stuck_jobs() -> int:
             }
         },
     )
+    await fail_interrupted_runs()
+    await fail_interrupted_detection()
     return int(result.modified_count)
 
 
@@ -45,6 +55,9 @@ async def lifespan(app: FastAPI):
     await db.command("ping")
     await ensure_stream_token_indexes()
     await ensure_session_indexes()
+    await ensure_passage_indexes()
+    await ensure_workspace_indexes()
+    await ensure_job_run_indexes()
     recovered = await recover_stuck_jobs()
     if recovered:
         print(f"[main] Marked {recovered} interrupted processing job(s) as failed for Retry.")
@@ -74,8 +87,16 @@ app.add_middleware(
 
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
-    """Attach strict defensive security headers to every HTTP response."""
-    response = await call_next(request)
+    """Attach strict defensive security headers to every HTTP response, and time it for the monitoring dashboard."""
+    began = time.perf_counter()
+    status_code = 500  # stays this way when the handler raises
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+    finally:
+        route = request.scope.get("route")
+        if route is not None:
+            record_request(f"{request.method} {route.path}", status_code, (time.perf_counter() - began) * 1000)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")

@@ -32,6 +32,7 @@ backend/uploads/
 # These are downloaded on first run and should not be committed.
 .cache/
 /models/
+backend/models/
 
 # ── Node / Frontend ────────────────────────────────────────────────────────────
 node_modules/
