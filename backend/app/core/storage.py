@@ -478,7 +478,7 @@ async def save_remote_url(
                 downloaded = True
         except HTTPException:
             raise
-        except Exception as yt_err:  # noqa: BLE001
+        except Exception as yt_err:
             print(f"[storage] yt-dlp failed: {yt_err!r}")
             # These addresses are web pages, so downloading them directly could never give audio.
             reason = re.sub(r"\x1b\[[0-9;]*m", "", str(yt_err)).removeprefix("ERROR: ").strip()

@@ -159,7 +159,13 @@ def test_failed_video_link_says_why(tmp_path, monkeypatch):
 def test_retry_clears_the_earlier_error_and_progress():
     import asyncio
 
-    from app.models.job import create_job, delete_job, get_job, update_job_status, update_transcription_progress
+    from app.models.job import (
+        create_job,
+        delete_job,
+        get_job,
+        update_job_status,
+        update_transcription_progress,
+    )
 
     async def _run():
         job_id = await create_job(filename="retry.mp3")
