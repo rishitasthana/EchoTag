@@ -11,6 +11,7 @@ Produces structured learning outputs strictly linked to source chapters and time
 """
 from __future__ import annotations
 
+import textwrap
 from datetime import UTC, datetime
 from typing import Any
 
@@ -24,6 +25,7 @@ from pipeline.lens_common import (
     get_recording_duration,
     sanitize_untrusted_for_prompt,
     split_sentences_clean,
+    spread,
 )
 from pipeline.lens_schemas import (
     ChapterStudyBatchModel,
@@ -220,10 +222,10 @@ def _build_chapter_mcqs(
         if (oc.get("summary") or "").strip() and (oc.get("summary") or "").strip() != correct_ans
     ]
     fallback_distractors = [
-        "Manual spreadsheet auditing without automated chapter indexing",
-        "Disabling semantic retrieval and removing speaker labels",
-        "Applying fixed uniform intervals regardless of topic changes",
-        "Bypassing transcription alignment for unstructured audio blobs",
+        "The topic was named in passing, without any explanation",
+        "The speaker answered questions about a different subject",
+        "The speaker only introduced themselves and thanked the audience",
+        "The recording moved on without covering this topic",
     ]
     distractors: list[str] = []
     for cand in distractor_pool + fallback_distractors:
@@ -352,6 +354,14 @@ def _generate_chapter_with_llm(
     return local_base, provider
 
 
+def _unique_terms(terms: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each term once, as defined where it first comes up."""
+    seen: dict[str, dict[str, Any]] = {}
+    for item in terms:
+        seen.setdefault(str(item.get("term") or "").casefold(), item)
+    return list(seen.values())
+
+
 def _merge_study_items(
     title: str,
     job: dict[str, Any],
@@ -385,7 +395,7 @@ def _merge_study_items(
 
     glossary_map = {cid: res["glossary_terms"] for cid, res in per_chapter_results.items()}
     existing_terms = ((prior.get("study_notes") or {}).get("key_terms")) or []
-    merged_terms = _keep_or_replace_list(existing_terms, glossary_map)
+    merged_terms = _unique_terms(_keep_or_replace_list(existing_terms, glossary_map))
 
     concept_map = {cid: res["concept_cards"] for cid, res in per_chapter_results.items()}
     existing_concepts = ((prior.get("explanation") or {}).get("concept_cards")) or []
@@ -410,15 +420,15 @@ def _merge_study_items(
     ]
     merged_chapter_slides = _keep_or_replace_list(prior_chapter_slides, slide_map)
 
-    key_takeaways = [
+    key_takeaways = spread([
         f"{w.get('title')}: {w.get('plain_explanation')}"
         for w in merged_walkthrough
         if w.get("plain_explanation")
-    ][:6]
+    ], 6)
 
-    base_summary = (job.get("summary") or "").strip() or " ".join(
-        w.get("plain_explanation", "") for w in merged_walkthrough[:3]
-    )[:500]
+    base_summary = (job.get("summary") or "").strip() or textwrap.shorten(
+        " ".join(w.get("plain_explanation", "") for w in spread(merged_walkthrough, 3)), 500, placeholder="…"
+    )
     if not base_summary:
         base_summary = f"Structured study guide for {title}."
 
@@ -434,7 +444,7 @@ def _merge_study_items(
         "bullets": [
             f"Detected Language: {(job.get('language') or 'en').upper()}",
             f"Total Chapters: {len(chapters)} | Transcript Segments: {len(job.get('transcript') or [])}",
-            f"Key Focus Areas: {', '.join(t['term'] for t in merged_terms[:5]) or 'Core Concepts'}",
+            f"Key Focus Areas: {', '.join(t['term'] for t in spread(merged_terms, 5)) or 'Core Concepts'}",
         ],
         "speaker_notes": base_summary,
     }
@@ -444,13 +454,13 @@ def _merge_study_items(
         "bullets": key_takeaways[:5] or [base_summary],
         "speaker_notes": simple_summary,
     }
-    ppt_slides = [cover_slide, overview_slide, *merged_chapter_slides[:8]]
+    ppt_slides = [cover_slide, overview_slide, *merged_chapter_slides]
 
     if merged_cues:
         ppt_slides.append({
             "title": "Key Study Cue Cards",
             "subtitle": "Active recall prompts for review",
-            "bullets": [f"{c['front']} -> {c['back'][:110]}" for c in merged_cues[:4]],
+            "bullets": [f"{c['front']} -> {textwrap.shorten(c['back'], 110, placeholder='…')}" for c in spread(merged_cues, 4)],
             "speaker_notes": "Use these flashcards for active recall.",
         })
 
@@ -458,7 +468,7 @@ def _merge_study_items(
         ppt_slides.append({
             "title": "Knowledge Check (Quick Quiz)",
             "subtitle": "Self-assessment questions from this session",
-            "bullets": [f"Q{i + 1}: {q['question']}" for i, q in enumerate(merged_mcqs[:3])],
+            "bullets": [f"Q{i + 1}: {q['question']}" for i, q in enumerate(spread(merged_mcqs, 3))],
             "speaker_notes": "See Study Quiz tab or DOCX export for full answer key.",
         })
 
@@ -472,7 +482,7 @@ def _merge_study_items(
         "study_notes": {
             "overview": base_summary,
             "sections": merged_sections,
-            "key_terms": merged_terms[:12],
+            "key_terms": spread(merged_terms, 24),
         },
         "cue_cards": merged_cues,
         "mcq_questions": merged_mcqs,

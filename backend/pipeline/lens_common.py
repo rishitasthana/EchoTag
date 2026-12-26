@@ -37,6 +37,11 @@ STOPWORDS = {
     "were", "what", "when", "where", "which", "while", "with", "within",
     "without", "would", "your", "yours", "yourself", "hello", "welcome", "thanks",
     "thank", "basically", "actually", "exactly", "precisely", "episode",
+    "will", "shall", "might", "cannot", "don't", "gonna", "wanna", "okay", "yeah", "able", "back", "came", "come",
+    "comes", "different", "easy", "felt", "find", "gets", "give", "gives", "goes", "gone", "happen", "happens",
+    "help", "kind", "little", "long", "look", "looking", "makes", "maybe", "mean", "means", "often", "people",
+    "says", "seen", "show", "sometimes", "start", "still", "take", "takes", "talk", "talking", "tell",
+    "time", "times", "told", "took", "used", "uses", "using", "ways", "went", "whole", "whose", "work", "works",
 }
 
 
@@ -68,6 +73,13 @@ def extract_salient_terms(text: str, limit: int = 10) -> list[str]:
         if low not in display_form or (w[0].isupper() and not display_form[low][0].isupper()):
             display_form[low] = w
     return [display_form[k] for k, _ in counts.most_common(limit)]
+
+
+def spread(items: list[Any], limit: int) -> list[Any]:
+    """At most `limit` items taken evenly from the whole list, so a long recording isn't represented by its start."""
+    if len(items) <= limit:
+        return items
+    return [items[i * len(items) // limit] for i in range(limit)]
 
 
 def split_sentences_clean(text: str) -> list[str]:

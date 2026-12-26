@@ -4,6 +4,7 @@ EchoTag — Tests for Hybrid AI Study Generator, PPTX/DOCX exports, and study-gu
 import asyncio
 import uuid
 
+from app.api.v1.exports import _authorized_export_job_dep
 from app.core.database import get_database
 from app.core.security import create_access_token, hash_password
 from app.main import app
@@ -16,6 +17,7 @@ from app.models.job import (
 )
 from app.models.user import create_user
 from fastapi.testclient import TestClient
+from pipeline.study_generator import generate_study_guide
 
 client = TestClient(app)
 
@@ -89,3 +91,64 @@ def test_study_guide_and_pptx_docx_exports():
             await db["users"].delete_one({"user_id": user["user_id"]})
 
     run_async(_test())
+
+
+def test_study_material_covers_the_whole_of_a_long_recording():
+    """Slides, takeaways and key terms come from every part of the recording, not only its start."""
+    chapters = [
+        {"chapter_id": f"ch-{i}", "start": i * 100.0, "end": i * 100.0 + 100, "title": f"Topic {i}", "summary": f"Summary {i}."}
+        for i in range(40)
+    ]
+    guide = generate_study_guide({"job_id": "x", "title": "Long", "chapters": chapters, "transcript": []})
+    assert {s["chapter_id"] for s in guide["ppt_slides"] if s.get("chapter_id")} == {c["chapter_id"] for c in chapters}
+    takeaways = guide["explanation"]["key_takeaways"]
+    assert len(takeaways) == 6
+    assert takeaways[-1].startswith("Topic 33")
+
+
+def test_exports_work_with_titles_outside_ascii():
+    """Video titles often hold emoji or other scripts, which plain HTTP headers can't carry."""
+    title = 'आवाज़ | "Q&A" <b>😀'
+    job = {
+        "job_id": "unicode-export", "status": "done", "title": title, "filename": title, "language": "hi",
+        "chapters": [{"chapter_id": "ch-0", "start": 0.0, "end": 9.0, "title": "One <i>", "summary": "First\tpart.\nMore."}],
+        "transcript": [{"start": 0.0, "end": 9.0, "speaker": "A", "text": "a < b"}],
+    }
+    app.dependency_overrides[_authorized_export_job_dep] = lambda: job
+    try:
+        for fmt in ("srt", "vtt", "txt", "md", "html", "json", "pptx", "docx", "cards"):
+            res = client.get(f"/api/v1/export/unicode-export/{fmt}")
+            assert res.status_code == 200, fmt
+            if fmt == "html":
+                assert "<b>" not in res.text and "a &lt; b" in res.text
+            if fmt == "cards":
+                rows = [line.split("\t") for line in res.text.splitlines()]
+                assert rows and all(len(row) == 2 and all(row) for row in rows)
+    finally:
+        app.dependency_overrides.pop(_authorized_export_job_dep)
+
+
+def test_chapter_titles_do_not_stop_in_the_middle_of_a_phrase():
+    from pipeline.summarization import _tidy_title
+
+    assert _tidy_title("Leaves are adapted for photosynthesis in a number of ways to absorb light energy. Leaves") == (
+        "Leaves are adapted for photosynthesis in a number of ways"
+    )
+    assert _tidy_title("Plants make food in their leaves, specifically in chloroplasts of leaves containing") == (
+        "Plants make food in their leaves"
+    )
+    assert _tidy_title("Photosynthesis is like the ultimate energy cycle. Plants need sunlight to make") == (
+        "Photosynthesis is like the ultimate energy cycle"
+    )
+    assert _tidy_title("Deep learning") == "Deep learning"
+
+
+def test_key_terms_are_not_repeated():
+    chapters = [
+        {"chapter_id": f"ch-{i}", "start": i * 10.0, "end": i * 10.0 + 10, "title": "Chlorophyll", "summary": "Chlorophyll will absorb light."}
+        for i in range(3)
+    ]
+    guide = generate_study_guide({"job_id": "x", "title": "T", "chapters": chapters, "transcript": []})
+    terms = [t["term"].lower() for t in guide["study_notes"]["key_terms"]]
+    assert "chlorophyll" in terms and "will" not in terms
+    assert len(terms) == len(set(terms))

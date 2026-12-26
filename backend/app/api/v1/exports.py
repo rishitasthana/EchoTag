@@ -12,7 +12,9 @@ All routes are mounted at /api/v1/export/...
 from __future__ import annotations
 
 import base64
+import html
 import io
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
@@ -93,6 +95,26 @@ def _safe_file_stem(job: dict, default_stem: str) -> str:
     base = (job.get("title") or job.get("filename") or default_stem).rsplit(".", 1)[0]
     cleaned = "".join(c if c.isalnum() or c in ("-", "_", " ") else "_" for c in base).strip()
     return cleaned or default_stem
+
+
+def _attachment(filename: str) -> str:
+    """Content-Disposition value. Headers are latin-1, so names outside ASCII are encoded (RFC 6266)."""
+    if filename.isascii() and filename.isprintable() and not set(filename) & {'"', "\\"}:
+        return f'attachment; filename="{filename}"'
+    return f"attachment; filename*=utf-8''{quote(filename, safe='')}"
+
+
+def _cue_cards(job: dict) -> list[dict]:
+    items = _get_or_build_lens_items(job, "study")
+    return items.get("cue_cards") or []
+
+
+def _to_cards_txt(job: dict) -> str:
+    """One card per line, question and answer separated by a tab: the format Anki and Quizlet both import."""
+    def clean(value: object) -> str:
+        return " ".join(str(value or "").split())
+
+    return "".join(f"{clean(c.get('front'))}\t{clean(c.get('back'))}\n" for c in _cue_cards(job))
 
 
 # ── Format converters ─────────────────────────────────────────────────────────
@@ -278,7 +300,7 @@ async def export_srt(
     return PlainTextResponse(
         content=content,
         media_type="application/x-subrip",
-        headers=_redaction_headers({"Content-Disposition": f'attachment; filename="{filename}"'}, r_count, redact),
+        headers=_redaction_headers({"Content-Disposition": _attachment(filename)}, r_count, redact),
     )
 
 
@@ -294,7 +316,7 @@ async def export_vtt(
     return PlainTextResponse(
         content=content,
         media_type="text/vtt",
-        headers=_redaction_headers({"Content-Disposition": f'attachment; filename="{filename}"'}, r_count, redact),
+        headers=_redaction_headers({"Content-Disposition": _attachment(filename)}, r_count, redact),
     )
 
 
@@ -310,7 +332,7 @@ async def export_txt(
     return PlainTextResponse(
         content=content,
         media_type="text/plain; charset=utf-8",
-        headers=_redaction_headers({"Content-Disposition": f'attachment; filename="{filename}"'}, r_count, redact),
+        headers=_redaction_headers({"Content-Disposition": _attachment(filename)}, r_count, redact),
     )
 
 
@@ -326,14 +348,14 @@ async def export_markdown(
     return PlainTextResponse(
         content=content,
         media_type="text/markdown; charset=utf-8",
-        headers=_redaction_headers({"Content-Disposition": f'attachment; filename="{filename}"'}, r_count, redact),
+        headers=_redaction_headers({"Content-Disposition": _attachment(filename)}, r_count, redact),
     )
 
 
 def _to_html(job: dict) -> str:
     """Render a clean, styled HTML executive document suitable for saving or Print to PDF."""
     filename = job.get("filename", "Audio Recording")
-    title = filename.rsplit(".", 1)[0]
+    title = html.escape(job.get("title") or filename.rsplit(".", 1)[0])
     chapters = job.get("chapters", [])
     transcript = job.get("transcript", [])
     upload_time = job.get("upload_time")
@@ -347,8 +369,8 @@ def _to_html(job: dict) -> str:
         start_s = int(ch.get("start", 0) % 60)
         end_m = int(ch.get("end", 0) // 60)
         end_s = int(ch.get("end", 0) % 60)
-        ch_title = ch.get("title", f"Chapter {i}")
-        ch_sum = ch.get("summary", "")
+        ch_title = html.escape(ch.get("title") or f"Chapter {i}")
+        ch_sum = html.escape(ch.get("summary") or "")
         thumb_img_html = ""
         thumb_file = resolve_thumbnail_path(job.get("job_id", ""), ch.get("thumbnail_path"))
         if thumb_file is not None:
@@ -375,12 +397,12 @@ def _to_html(job: dict) -> str:
     for seg in transcript:
         m = int(seg.get("start", 0) // 60)
         s = int(seg.get("start", 0) % 60)
-        spk = seg.get("speaker") or "Speaker"
+        spk = html.escape(seg.get("speaker") or "Speaker")
         transcript_html += f"""
         <div class="transcript-row">
           <span class="time-tag">[{m:02d}:{s:02d}]</span>
           <span class="speaker-tag">{spk}:</span>
-          <span class="text-content">{seg.get('text', '')}</span>
+          <span class="text-content">{html.escape(seg.get('text') or '')}</span>
         </div>
         """
 
@@ -584,7 +606,7 @@ async def export_json(
     filename = f"{job.get('filename', 'echotag').rsplit('.', 1)[0]}.json"
     return JSONResponse(
         content=export_data,
-        headers=_redaction_headers({"Content-Disposition": f'attachment; filename="{filename}"'}, r_count, redact),
+        headers=_redaction_headers({"Content-Disposition": _attachment(filename)}, r_count, redact),
     )
 
 
@@ -816,7 +838,23 @@ async def export_pptx(
     return Response(
         content=data,
         media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        headers=_redaction_headers({"Content-Disposition": f'attachment; filename="{safe_name}.pptx"'}, r_count, redact),
+        headers=_redaction_headers({"Content-Disposition": _attachment(f"{safe_name}.pptx")}, r_count, redact),
+    )
+
+
+@router.get("/{job_id}/cards")
+async def export_cue_cards(
+    redact: bool = Query(False),
+    raw_job: dict = Depends(_authorized_export_job_dep),  # noqa: B008
+):
+    """Download the cue cards as tab-separated text, ready to import into Anki or Quizlet."""
+    job, r_count = _apply_redaction(raw_job, redact)
+    return PlainTextResponse(
+        content=_to_cards_txt(job),
+        media_type="text/plain; charset=utf-8",
+        headers=_redaction_headers(
+            {"Content-Disposition": _attachment(f"{_safe_file_stem(job, 'cue_cards')}_cards.txt")}, r_count, redact
+        ),
     )
 
 
@@ -832,7 +870,7 @@ async def export_docx(
     return Response(
         content=data,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        headers=_redaction_headers({"Content-Disposition": f'attachment; filename="{safe_name}_report.docx"'}, r_count, redact),
+        headers=_redaction_headers({"Content-Disposition": _attachment(f"{safe_name}_report.docx")}, r_count, redact),
     )
 
 
@@ -1051,7 +1089,7 @@ async def export_meeting_markdown(
         content=_to_meeting_markdown(job),
         media_type="text/markdown; charset=utf-8",
         headers=_redaction_headers(
-            {"Content-Disposition": f'attachment; filename="{safe_name}_minutes.md"'}, r_count, redact
+            {"Content-Disposition": _attachment(f"{safe_name}_minutes.md")}, r_count, redact
         ),
     )
 
@@ -1075,7 +1113,7 @@ async def export_meeting_docx(
         content=_to_meeting_docx_bytes(job),
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         headers=_redaction_headers(
-            {"Content-Disposition": f'attachment; filename="{safe_name}_minutes.docx"'}, r_count, redact
+            {"Content-Disposition": _attachment(f"{safe_name}_minutes.docx")}, r_count, redact
         ),
     )
 
@@ -1099,7 +1137,7 @@ async def export_podcast_markdown(
         content=_to_podcast_markdown(job),
         media_type="text/markdown; charset=utf-8",
         headers=_redaction_headers(
-            {"Content-Disposition": f'attachment; filename="{safe_name}_shownotes.md"'}, r_count, redact
+            {"Content-Disposition": _attachment(f"{safe_name}_shownotes.md")}, r_count, redact
         ),
     )
 
@@ -1123,6 +1161,6 @@ async def export_podcast_chapters(
         content=_to_podcast_chapters_txt(job),
         media_type="text/plain; charset=utf-8",
         headers=_redaction_headers(
-            {"Content-Disposition": f'attachment; filename="{safe_name}_chapters.txt"'}, r_count, redact
+            {"Content-Disposition": _attachment(f"{safe_name}_chapters.txt")}, r_count, redact
         ),
     )

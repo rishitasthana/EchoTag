@@ -71,7 +71,8 @@ def _run_model(
             num_beams=num_beams,
             early_stopping=num_beams > 1,
         )
-    return tokenizer.decode(ids[0], skip_special_tokens=True).strip()
+    text = tokenizer.decode(ids[0], skip_special_tokens=True).strip()
+    return re.sub(r"\s+([.,;:!?])", r"\1", text)  # The model writes "word ." with a space
 
 
 # ── Internal functions (swappable independently) ───────────────────────────────
@@ -106,6 +107,29 @@ def _generate_summary(text: str) -> str:
         return _extractive_fallback_summary(text)
 
 
+_MAX_TITLE_WORDS = 10
+_WEAK_ENDINGS = {
+    "a", "an", "the", "and", "or", "but", "in", "of", "to", "for", "with", "by", "on", "at", "from", "as", "into",
+    "about", "is", "are", "was", "were", "be", "been", "has", "have", "had", "will", "would", "can", "could", "that",
+    "which", "who", "when", "where", "if", "because", "their", "his", "her", "its", "your", "our", "this", "these",
+}
+
+
+def _tidy_title(text: str) -> str:
+    """Keep the first sentence, at most ten words, without stopping in the middle of a phrase."""
+    first = re.split(r"(?<=[.!?])\s+", text.strip())[0]
+    words = first.split()
+    if len(words) > _MAX_TITLE_WORDS:
+        words = words[:_MAX_TITLE_WORDS]
+        # Prefer to end at a comma, when enough comes before it to make sense.
+        commas = [i for i, word in enumerate(words) if word[-1] in ",;:" and i >= 3]
+        if commas:
+            words = words[: commas[-1] + 1]
+    while len(words) > 3 and words[-1].lower().strip(".,;:-") in _WEAK_ENDINGS:
+        words.pop()
+    return " ".join(words).rstrip(".,;:- ")
+
+
 def _generate_title(summary: str) -> str:
     """
     Derive a short, readable title from the summary.
@@ -122,12 +146,9 @@ def _generate_title(summary: str) -> str:
 
     # ── Strategy 1: Re-summarize with tight length to force a headline ────
     try:
-        headline = _run_model(summary, max_new_tokens=20, min_new_tokens=4, num_beams=1)
+        headline = _run_model(summary, max_new_tokens=24, min_new_tokens=4, num_beams=1)
 
-        # Clean up: remove trailing partial phrases
-        headline = re.sub(r'\s+(and|or|but|the|a|an|in|of|to|is|are|was)\s*$',
-                          '', headline, flags=re.IGNORECASE)
-        headline = headline.rstrip(".,;:- ")
+        headline = _tidy_title(headline)
 
         # Validate: must have at least 2 real words
         if len(headline.split()) >= 2:

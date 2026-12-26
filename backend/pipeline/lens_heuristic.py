@@ -7,10 +7,11 @@ speaker count, question density, action/decision phrasing, educational cues, and
 from __future__ import annotations
 
 import re
+import textwrap
 from datetime import UTC, datetime
 from typing import Any
 
-from pipeline.lens_common import effective_chapters, get_recording_duration
+from pipeline.lens_common import effective_chapters, get_recording_duration, spread
 from pipeline.meeting_generator import generate_meeting_lens
 from pipeline.podcast_generator import generate_podcast_lens
 from pipeline.study_generator import generate_study_lens
@@ -72,9 +73,8 @@ def build_overview_lens(job: dict[str, Any]) -> dict[str, Any]:
     chapters = effective_chapters(job)
     summary = (job.get("summary") or "").strip()
     if not summary and chapters:
-        summary = " ".join(
-            (c.get("summary") or "").strip() for c in chapters[:3] if c.get("summary")
-        )[:600]
+        parts = [c["summary"].strip() for c in chapters if (c.get("summary") or "").strip()]
+        summary = textwrap.shorten(" ".join(spread(parts, 4)), 900, placeholder="…")
     if not summary:
         title = job.get("title") or (job.get("filename") or "Recording").rsplit(".", 1)[0]
         summary = f"Transcript and chapter overview for {title}."
