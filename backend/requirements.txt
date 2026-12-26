@@ -9,7 +9,7 @@ pymongo>=4.20.3                # motor dependency, explicit for version pinning
 
 # ── Configuration ─────────────────────────────────────────────────────────────
 pydantic>=2.7.0
-pydantic-settings>=2.3.0
+pydantic-settings>=2.16.4
 python-dotenv>=1.0.0
 
 # ── Task queue ─────────────────────────────────────────────────────────────────
