@@ -5,7 +5,13 @@ import { spacing, colors } from '@/theme';
 
 import { STAGES, stageIndex } from './job-stages';
 
-export function StageList({ status }: { status: string }) {
+interface StageListProps {
+  status: string;
+  /** Share of the recording transcribed so far, from 0 to 1. */
+  progress?: number | null;
+}
+
+export function StageList({ status, progress }: StageListProps) {
   const current = stageIndex(status);
 
   return (
@@ -32,6 +38,7 @@ export function StageList({ status }: { status: string }) {
             <View style={styles.label}>
               <Text bold={isActive} color={isActive ? 'text' : 'textMuted'}>
                 {stage.label}
+                {isActive && progress != null ? ` ${Math.round(progress * 100)}%` : ''}
               </Text>
               {isActive ? (
                 <Text variant="small" color="textMuted">

@@ -10,7 +10,7 @@ export const RECORDING_OPTIONS: RecordingOptions = {
   bitRate: 64_000,
 };
 
-/** The backend rejects anything over 7,200 seconds (MAX_DURATION_S), so stop just before that. */
+/** Two hours, comfortably inside what the backend accepts (MAX_DURATION_S). */
 export const MAX_RECORDING_SECONDS = 7_190;
 
 const pad = (value: number) => String(value).padStart(2, '0');

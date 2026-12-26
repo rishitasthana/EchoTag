@@ -48,7 +48,7 @@ export default signedIn(function UploadScreen({ credentials }) {
         icon="upload"
         eyebrow="New recording"
         title="Upload or record"
-        description={`EchoTag transcribes audio and video and splits it into chapters. Up to ${MAX_UPLOAD_MB} MB and 2 hours each.`}
+        description={`EchoTag transcribes audio and video and splits it into chapters. Up to ${MAX_UPLOAD_MB} MB and 4 hours each.`}
       />
       {isRecordingActive ? null : (
         <Choices segmented role="tab" label="Where the recording comes from" options={SOURCES} value={source} onChange={setSource} />

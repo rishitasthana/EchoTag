@@ -61,9 +61,9 @@ function JobScreen({ credentials, jobId, name, time, view }: JobScreenProps) {
           <Text variant="heading" accessibilityLiveRegion="polite">
             {statusLabel(job.status)}
           </Text>
-          {stageIndex(job.status) >= 0 ? <StageList status={job.status} /> : <ActivityIndicator color={colors.primary} />}
+          {stageIndex(job.status) >= 0 ? <StageList status={job.status} progress={job.progress} /> : <ActivityIndicator color={colors.primary} />}
           <Text variant="small" color="textMuted">
-            You can leave this screen. The server keeps working, and the recording stays in your library.
+            You can leave this screen. The server keeps working, and the recording stays in your library. Long recordings can take an hour or more.
           </Text>
         </Card>
       ) : null}

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Share } from 'react-native';
 
 import { webUrl } from '@/api/config';
-import { downloadFile } from '@/api/files';
+import { downloadFile, downloadPdf } from '@/api/files';
 import { PROVIDERS, sendToProvider, shareJob, stopSharing, type Provider } from '@/api/recording';
 import { isRedaction } from '@/api/types';
 import { Button } from '@/components/button';
@@ -20,11 +20,12 @@ import { shareLink } from './share-links';
 import type { Recording } from './use-recording';
 import { useShareFile } from './use-share-file';
 
-/** Every export in backend/app/api/v1/exports.py. */
+/** Every export in backend/app/api/v1/exports.py. The PDF is made on the phone from the web page. */
 const EXPORTS = [
   {
     group: 'Transcript and notes',
     files: [
+      { path: 'html', extension: 'pdf', label: 'Report (PDF)' },
       { path: 'html', extension: 'html', label: 'Web page' },
       { path: 'md', extension: 'md', label: 'Notes (Markdown)' },
       { path: 'txt', extension: 'txt', label: 'Plain text' },
@@ -38,6 +39,7 @@ const EXPORTS = [
     files: [
       { path: 'docx', extension: 'docx', label: 'Report (Word)' },
       { path: 'pptx', extension: 'pptx', label: 'Slides (PowerPoint)' },
+      { path: 'cards', extension: 'txt', label: 'Cue cards for Anki or Quizlet' },
     ],
   },
   {
@@ -171,25 +173,30 @@ function LinkButtons({ webUrl, token, position, redact }: LinkButtonsProps) {
 function ExportCards({ recording: { credentials, jobId, title, isRedacted } }: { recording: Recording }) {
   const { share, isBusy, busyKey, error } = useShareFile();
   /** Shows an error in the group it belongs to, next to the button that was pressed. */
-  const [lastPath, setLastPath] = useState<string | null>(null);
+  const [lastKey, setLastKey] = useState<string | null>(null);
   return EXPORTS.map(({ group, files }) => (
     <Card key={group} icon="download" title={group}>
-      {files.some(({ path }) => path === lastPath) ? <ErrorMessage message={error} /> : null}
-      {files.map(({ path, extension, label }) => (
-        <Button
-          key={path}
-          label={label}
-          variant="secondary"
-          disabled={isBusy}
-          loading={busyKey === path}
-          onPress={() => {
-            setLastPath(path);
-            const url = `/export/${encodeURIComponent(jobId)}/${path}${isRedacted ? '?redact=true' : ''}`;
-            const fileName = toSafeFileName(`${title}.${extension}`);
-            void share(() => downloadFile(credentials, url, { fileName }), path);
-          }}
-        />
-      ))}
+      {files.some(({ path, extension }) => `${path}.${extension}` === lastKey) ? <ErrorMessage message={error} /> : null}
+      {files.map(({ path, extension, label }) => {
+        const key = `${path}.${extension}`;
+        return (
+          <Button
+            key={key}
+            label={label}
+            variant="secondary"
+            disabled={isBusy}
+            loading={busyKey === key}
+            onPress={() => {
+              setLastKey(key);
+              const url = `/export/${encodeURIComponent(jobId)}/${path}${isRedacted ? '?redact=true' : ''}`;
+              const fileName = toSafeFileName(`${title}.${extension}`);
+              const download = () =>
+                extension === 'pdf' ? downloadPdf(credentials, url, fileName) : downloadFile(credentials, url, { fileName });
+              void share(download, key);
+            }}
+          />
+        );
+      })}
     </Card>
   ));
 }

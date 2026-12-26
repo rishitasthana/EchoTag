@@ -1,4 +1,5 @@
 import { File, Paths } from 'expo-file-system';
+import { printToFileAsync } from 'expo-print';
 import { fetch } from 'expo/fetch';
 
 import { authHeaders, endpoint, SLOW_TIMEOUT_MS, type ApiCredentials } from './client';
@@ -36,4 +37,16 @@ export async function downloadFile(
   file.create({ overwrite: true });
   file.write(bytes);
   return file.uri;
+}
+
+/** Turns the server's printable report into a PDF on the phone. Returns its address. */
+export async function downloadPdf(credentials: ApiCredentials, htmlPath: string, fileName: string): Promise<string> {
+  const page = new File(await downloadFile(credentials, htmlPath, { fileName: `${fileName}.html` }));
+  const { uri } = await printToFileAsync({ html: await page.text() });
+  page.delete();
+  // The print service picks a random name, and this one is what people see when they share the file.
+  const named = new File(Paths.cache, fileName);
+  if (named.exists) named.delete();
+  await new File(uri).move(named);
+  return named.uri;
 }

@@ -11,8 +11,16 @@ export const isUploadResponse = object({ job_id: string, message: string });
 export type UploadResponse = Infer<typeof isUploadResponse>;
 
 /** `status` stays a plain string: the backend adds statuses over time, and a new one must not break the app. */
-export const isJobStatus = object({ job_id: string, status: string, error: nullable(string) });
-export type JobStatus = Infer<typeof isJobStatus>;
+export const isJobStatus = object({
+  job_id: string,
+  status: string,
+  error: nullable(string),
+  progress: optional(number),
+});
+export type JobStatus = Omit<Infer<typeof isJobStatus>, 'progress'> & {
+  /** Share of the recording transcribed so far, from 0 to 1. Only sent while transcribing. */
+  progress?: number | null;
+};
 
 /** One sentence. Times are in seconds. The backend keeps no timing for single words. */
 export const isTranscriptSegment = object({ start: number, end: number, text: string, speaker: optional(string) });
