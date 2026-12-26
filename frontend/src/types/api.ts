@@ -295,6 +295,10 @@ export interface RecordingJob {
   sentiment_timeline?: SentimentTimeline
   cover_art?: string | null
   options?: PipelineOptions
+  /** Missing on copies saved before workspaces existed, which are always the user's own. */
+  access_role?: WorkspaceRole
+  workspace_ids?: string[]
+  speaker_detection?: SpeakerDetection | null
   [key: string]: unknown
 }
 
@@ -439,4 +443,93 @@ export interface IntegrationSettings {
   notion_configured?: boolean
   notion_parent_page_id?: string
   [key: string]: unknown
+}
+
+export interface LibraryCitation {
+  number: number
+  job_id: string
+  recording_title: string
+  chapter_title?: string | null
+  speaker?: string | null
+  start: number
+  end: number
+  time_formatted: string
+  snippet: string
+  score: number
+}
+
+export interface LibraryAnswer {
+  answer: string
+  citations: LibraryCitation[]
+  engine: GeneratorSource
+  recordings_searched: number
+}
+
+export type WorkspaceRole = 'owner' | 'editor' | 'viewer'
+
+export interface WorkspaceSummary {
+  workspace_id: string
+  name: string
+  role: WorkspaceRole
+  members_count: number
+  recordings_count: number
+}
+
+export interface WorkspaceMember {
+  user_id: string
+  name: string
+  email: string
+  role: WorkspaceRole
+}
+
+export interface WorkspaceInvite {
+  invite_id: string
+  role: WorkspaceRole
+  expires_at: string
+  /** Only in the reply that creates the invite. */
+  token?: string
+}
+
+export interface Workspace {
+  workspace_id: string
+  name: string
+  role: WorkspaceRole
+  members: WorkspaceMember[]
+  invites: WorkspaceInvite[]
+  recordings: Array<RecordingJob & { owner_name: string }>
+}
+
+export interface WorkspaceInvitePreview {
+  workspace_id: string
+  workspace_name: string
+  role: WorkspaceRole
+  already_member: boolean
+}
+
+export interface SpeakerDetection {
+  status: 'idle' | 'running' | 'done' | 'failed'
+  progress?: number | null
+  error?: string | null
+}
+
+export interface MonitoringReport {
+  is_admin: boolean
+  scope: 'mine' | 'all'
+  days: number
+  totals: {
+    runs: number
+    done: number
+    failed: number
+    running: number
+    success_rate: number | null
+    audio_seconds: number
+    median_seconds: number | null
+    p95_seconds: number | null
+    speed: number | null
+  }
+  stages: Array<{ stage: string; median_seconds: number; share: number }>
+  daily: Array<{ date: string; done: number; failed: number }>
+  failures: Array<{ job_id: string; title: string | null; stage: string | null; error: string | null; at: string }>
+  active: Array<{ job_id: string; title: string | null; status: string; progress: number | null }>
+  server: Record<string, unknown> | null
 }

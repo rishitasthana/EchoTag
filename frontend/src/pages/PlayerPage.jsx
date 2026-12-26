@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import AppLayout from '../components/AppLayout'
 import TranscriptPanel from '../components/TranscriptPanel'
+import RecogniseSpeakers from '../components/RecogniseSpeakers'
+import WorkspaceShareList from '../components/WorkspaceShareList'
 import { AuthorizedImage } from '../components/AuthorizedImage'
 import {
   ExportTabView,
@@ -82,6 +84,12 @@ export default function PlayerPage({ isSharedView = false }) {
   const status = isShared ? (sharedResults ? 'done' : 'loading') : normalStatus.status
   const jobError = isShared ? null : normalStatus.error
 
+  // Recordings shared through a workspace come with a role. Copies saved for offline use
+  // before workspaces existed have none, and those are always the user's own.
+  const accessRole = results?.access_role ?? 'owner'
+  const isOwner = !isShared && accessRole === 'owner'
+  const canEdit = !isShared && accessRole !== 'viewer'
+
   useEffect(() => {
     if (!isShared && jobId && status) rememberRecording(jobId)
   }, [isShared, jobId, status])
@@ -159,6 +167,7 @@ export default function PlayerPage({ isSharedView = false }) {
   const [titleText, setTitleText] = useState('')
   const [localChapters, setLocalChapters] = useState(null)
   const [localTranscript, setLocalTranscript] = useState(null)
+  const [localWorkspaceIds, setLocalWorkspaceIds] = useState(null)
   const [localDensitySeries, setLocalDensitySeries] = useState(null)
   const [checkedActionItems, setCheckedActionItems] = useState({})
   const [editingChapterIdx, setEditingChapterIdx] = useState(null)
@@ -296,7 +305,7 @@ export default function PlayerPage({ isSharedView = false }) {
     nextParams.set('tab', 'overview')
     setSearchParams(nextParams, { replace: true })
 
-    if (!isShared && jobId) {
+    if (canEdit && jobId) {
       try {
         await setJobLens(jobId, nextLens)
       } catch {
@@ -314,7 +323,7 @@ export default function PlayerPage({ isSharedView = false }) {
   }
 
   const handleGenerateLens = async (lensName) => {
-    if (!jobId || isShared || generatingLens) return
+    if (!jobId || !canEdit || generatingLens) return
     setGeneratingLens(lensName)
     try {
       const envelope = await generateJobLens(jobId, lensName)
@@ -436,7 +445,7 @@ export default function PlayerPage({ isSharedView = false }) {
   }, [relatedOpenCid, resolvedJobId, isShared, relatedByChapter])
 
   const applyChapterEditAction = useCallback(async (payload, successMsg) => {
-    if (!resolvedJobId || isShared) return
+    if (!resolvedJobId || !canEdit) return
     setChapterActionBusy(true)
     try {
       const res = await updateChapters(resolvedJobId, payload)
@@ -458,7 +467,7 @@ export default function PlayerPage({ isSharedView = false }) {
     } finally {
       setChapterActionBusy(false)
     }
-  }, [resolvedJobId, isShared, showToast])
+  }, [resolvedJobId, canEdit, showToast])
 
   // Update chapter title
   const handleChapterTitleSave = useCallback(async (idx, newTitle) => {
@@ -531,7 +540,7 @@ export default function PlayerPage({ isSharedView = false }) {
     // Optimistically update
     setCheckedActionItems((prev) => ({ ...prev, [itemId]: nextDone }))
 
-    if (isDemo || isShared) return
+    if (isDemo || !canEdit) return
 
     try {
       await updateActionItem(jobId, idx, nextDone)
@@ -592,7 +601,8 @@ export default function PlayerPage({ isSharedView = false }) {
     const qs = baseParams.toString()
     const suffix = qs ? `?${qs}` : ''
 
-    if (isDemo || isShared) {
+    // Only the owner can make a public link. For others the link works for members of the workspace.
+    if (isDemo || !isOwner) {
       const base = window.location.origin + window.location.pathname
       navigator.clipboard?.writeText(`${base}${suffix}`)
       showToast(mode === 'timestamp' ? 'Timestamped share link copied!' : 'Link copied to clipboard')
@@ -658,6 +668,13 @@ export default function PlayerPage({ isSharedView = false }) {
       setClipModal((prev) => ({ ...prev, busy: false }))
     }
   }
+
+  const { reloadResults } = normalStatus
+  const handleSpeakersRecognised = useCallback(async () => {
+    await reloadResults()
+    setLocalTranscript(null)
+    showToast('Speakers recognised')
+  }, [reloadResults, showToast])
 
   // Speaker renaming handler
   const handleRenameSpeaker = async (oldName, newName) => {
@@ -1000,7 +1017,7 @@ export default function PlayerPage({ isSharedView = false }) {
           </div>
         )}
         {/* ── Top Media & Hero Section ──────────────────────────── */}
-        <section className="relative px-4 sm:px-6 pt-4 pb-6 overflow-hidden">
+        <section className="relative px-4 sm:px-6 pt-4 pb-6 overflow-x-clip">
           <div className="absolute -top-12 -left-12 w-64 h-64 bg-primary/10 rounded-full blur-3xl pointer-events-none" />
           <div className="absolute top-20 right-0 w-48 h-48 bg-secondary/10 rounded-full blur-3xl pointer-events-none" />
 
@@ -1062,7 +1079,7 @@ export default function PlayerPage({ isSharedView = false }) {
               </div>
 
               {/* Title with Inline Edit */}
-              {isEditingTitle && !isShared ? (
+              {isEditingTitle && canEdit ? (
                 <div className="flex items-center gap-2 mb-2">
                   <input
                     type="text"
@@ -1090,7 +1107,7 @@ export default function PlayerPage({ isSharedView = false }) {
                   <h1 className="font-headline-lg-mobile text-headline-lg-mobile sm:text-headline-lg font-extrabold text-on-surface tracking-tight leading-tight">
                     {titleText || results?.title || 'Audio Recording'}
                   </h1>
-                  {!isShared && (
+                  {canEdit && (
                     <button
                       onClick={() => setIsEditingTitle(true)}
                       className="opacity-0 group-hover:opacity-100 transition-opacity p-1 text-on-surface-variant hover:text-primary"
@@ -1104,6 +1121,11 @@ export default function PlayerPage({ isSharedView = false }) {
                       Public Shared View
                     </span>
                   )}
+                  {!isShared && !isOwner && (
+                    <span className="px-2 py-0.5 rounded text-[11px] bg-primary/20 text-primary border border-primary/30 whitespace-nowrap">
+                      {canEdit ? 'Shared with you' : 'Shared with you, view only'}
+                    </span>
+                  )}
                 </div>
               )}
 
@@ -1115,7 +1137,9 @@ export default function PlayerPage({ isSharedView = false }) {
                 <span>•</span>
                 <span>
                   {results?.speakers_count || speakerOptions.length || 2}{' '}
-                  {results?.diarization_mode === 'neural_diarization' ? 'Neural speakers' : 'Speaker turns'}
+                  {results?.diarization_mode === 'neural_diarization'
+                    ? 'Neural speakers'
+                    : results?.diarization_mode === 'voice' ? 'speakers, told apart by voice' : 'Speaker turns'}
                 </span>
                 <span>•</span>
                 <span className="text-primary font-semibold">
@@ -1182,7 +1206,7 @@ export default function PlayerPage({ isSharedView = false }) {
                 </button>
                 {shareMenuOpen && (
                   <div className="absolute left-0 top-12 w-64 rounded-xl bg-surface-container-highest/95 backdrop-blur-xl border border-outline-variant/30 shadow-2xl p-1.5 z-40 flex flex-col gap-0.5">
-                    {!isShared && (
+                    {isOwner && (
                       <label className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-on-surface hover:bg-surface-container-high cursor-pointer border-b border-outline-variant/20 mb-0.5">
                         <input
                           type="checkbox"
@@ -1218,6 +1242,14 @@ export default function PlayerPage({ isSharedView = false }) {
                         <span className="material-symbols-outlined text-[15px] text-secondary">content_cut</span>
                         <span>Copy Active Chapter Clip</span>
                       </button>
+                    )}
+                    {isOwner && !isOfflineReadOnly && resolvedJobId && (
+                      <WorkspaceShareList
+                        jobId={resolvedJobId}
+                        sharedWith={localWorkspaceIds || results?.workspace_ids || []}
+                        onChange={setLocalWorkspaceIds}
+                        showToast={showToast}
+                      />
                     )}
                   </div>
                 )}
@@ -1541,7 +1573,7 @@ export default function PlayerPage({ isSharedView = false }) {
                   legacyStudyGuide={results?.study_guide}
                   chapters={chapters}
                   isGenerating={generatingLens === 'study'}
-                  isShared={isShared}
+                  isShared={!canEdit}
                   onGenerate={() => handleGenerateLens('study')}
                   onSeek={handleSeek}
                   onDownloadFormat={handleExportDownload}
@@ -1555,7 +1587,7 @@ export default function PlayerPage({ isSharedView = false }) {
                   fallbackActionItems={results?.action_items || []}
                   checkedActionItems={checkedActionItems}
                   isGenerating={generatingLens === 'meeting'}
-                  isShared={isShared}
+                  isShared={!canEdit}
                   onGenerate={() => handleGenerateLens('meeting')}
                   onToggleActionItem={handleToggleActionItem}
                   onSeek={handleSeek}
@@ -1567,7 +1599,7 @@ export default function PlayerPage({ isSharedView = false }) {
                 <PodcastLensView
                   lensOutput={lensOutputsMap.podcast}
                   isGenerating={generatingLens === 'podcast'}
-                  isShared={isShared}
+                  isShared={!canEdit}
                   onGenerate={() => handleGenerateLens('podcast')}
                   onSeek={handleSeek}
                   onCopySuccess={showToast}
@@ -1637,7 +1669,7 @@ export default function PlayerPage({ isSharedView = false }) {
                                   {ch.density_score}% density
                                 </span>
                               )}
-                              {!isShared && (
+                              {canEdit && (
                                 <>
                                   <button
                                     type="button"
@@ -1681,6 +1713,10 @@ export default function PlayerPage({ isSharedView = false }) {
                                       <span className="material-symbols-outlined text-[16px]">merge</span>
                                     </button>
                                   )}
+                                </>
+                              )}
+                              {!isShared && (
+                                <>
                                   <button
                                     type="button"
                                     onClick={(e) => {
@@ -1828,7 +1864,7 @@ export default function PlayerPage({ isSharedView = false }) {
                             </div>
                           )}
 
-                          {isSplitting && !isShared && (
+                          {isSplitting && canEdit && (
                             <div
                               onClick={(e) => e.stopPropagation()}
                               className="mt-3 p-3 rounded-lg bg-surface-container-lowest border border-secondary/30 flex flex-col gap-2"
@@ -1903,13 +1939,22 @@ export default function PlayerPage({ isSharedView = false }) {
                   </span>
                 )}
               </div>
+              {canEdit && !isOfflineReadOnly && !redactPii && resolvedJobId && (
+                <RecogniseSpeakers
+                  key={resolvedJobId}
+                  jobId={resolvedJobId}
+                  initial={results?.speaker_detection}
+                  hasNames={transcript.some((t) => t.speaker && !/^Speaker\s*\w{1,2}$/i.test(t.speaker))}
+                  onDone={handleSpeakersRecognised}
+                />
+              )}
               <TranscriptPanel
                 transcript={transcript}
                 currentTime={currentTime}
                 onSeek={handleSeek}
                 onRenameSpeaker={handleRenameSpeaker}
                 onEditSentence={handleEditSentence}
-                readOnly={isShared || redactPii || isOfflineReadOnly}
+                readOnly={!canEdit || redactPii || isOfflineReadOnly}
               />
             </div>
           )}
@@ -2336,7 +2381,7 @@ export default function PlayerPage({ isSharedView = false }) {
               onCopySuccess={showToast}
               redactPii={redactPii}
               onToggleRedactPii={handleToggleRedactPii}
-              onPushIntegration={handlePushIntegration}
+              onPushIntegration={isOwner ? handlePushIntegration : undefined}
               isShared={isShared || isOfflineReadOnly}
             />
           )}

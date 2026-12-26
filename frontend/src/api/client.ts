@@ -12,11 +12,14 @@ import type {
   JobStatusResponse,
   LensEnvelope,
   LensName,
+  LibraryAnswer,
+  MonitoringReport,
   PipelineOptions,
   Playlist,
   RecordingJob,
   SearchHit,
   SessionItem,
+  SpeakerDetection,
   SubscriptionItem,
   SummaryLength,
   TranscriptSegment,
@@ -25,6 +28,11 @@ import type {
   VocabularyTerm,
   WebhookDelivery,
   WebhookItem,
+  Workspace,
+  WorkspaceInvite,
+  WorkspaceInvitePreview,
+  WorkspaceRole,
+  WorkspaceSummary,
 } from '../types/api'
 
 let _accessToken: string | null = null
@@ -732,6 +740,93 @@ export const pushJobToIntegration = async (
     `/jobs/${encodeURIComponent(jobId)}/integrations/${encodeURIComponent(provider)}`
   )
   return res.data
+}
+
+// ── Ask the library ──────────────────────────────────────────
+export const askLibrary = async (question: string, workspaceId: string | null = null): Promise<LibraryAnswer> => {
+  const res = await api.post<LibraryAnswer>('/ask', { question, workspace_id: workspaceId })
+  return res.data
+}
+
+// ── Monitoring ───────────────────────────────────────────────
+export const getMonitoring = async (days: number, scope: 'mine' | 'all'): Promise<MonitoringReport> => {
+  const res = await api.get<MonitoringReport>('/monitoring', {
+    // Days start at midnight where the user is
+    params: { days, scope, tz_offset: -new Date().getTimezoneOffset() },
+  })
+  return res.data
+}
+
+// ── Speakers by voice ────────────────────────────────────────
+export const detectSpeakers = async (jobId: string, speakers: number | null = null): Promise<SpeakerDetection> => {
+  const res = await api.post<SpeakerDetection>(`/jobs/${jobId}/speakers/detect`, { speakers })
+  return res.data
+}
+
+export const getSpeakerDetection = async (jobId: string): Promise<SpeakerDetection> => {
+  const res = await api.get<SpeakerDetection>(`/jobs/${jobId}/speakers/detect`)
+  return res.data
+}
+
+// ── Workspaces ───────────────────────────────────────────────
+const workspacePath = (workspaceId: string): string => `/workspaces/${encodeURIComponent(workspaceId)}`
+
+export const getWorkspaces = async (): Promise<WorkspaceSummary[]> => {
+  const res = await api.get<{ workspaces: WorkspaceSummary[] }>('/workspaces')
+  return res.data.workspaces
+}
+
+export const createWorkspace = async (name: string): Promise<{ workspace_id: string }> => {
+  const res = await api.post<{ workspace_id: string }>('/workspaces', { name })
+  return res.data
+}
+
+export const getWorkspace = async (workspaceId: string): Promise<Workspace> => {
+  const res = await api.get<Workspace>(workspacePath(workspaceId))
+  return res.data
+}
+
+export const renameWorkspace = async (workspaceId: string, name: string): Promise<void> => {
+  await api.patch(workspacePath(workspaceId), { name })
+}
+
+export const deleteWorkspace = async (workspaceId: string): Promise<void> => {
+  await api.delete(workspacePath(workspaceId))
+}
+
+export const setWorkspaceRole = async (workspaceId: string, userId: string, role: WorkspaceRole): Promise<void> => {
+  await api.put(`${workspacePath(workspaceId)}/members/${encodeURIComponent(userId)}`, { role })
+}
+
+export const removeWorkspaceMember = async (workspaceId: string, userId: string): Promise<void> => {
+  await api.delete(`${workspacePath(workspaceId)}/members/${encodeURIComponent(userId)}`)
+}
+
+export const createWorkspaceInvite = async (workspaceId: string, role: WorkspaceRole): Promise<WorkspaceInvite> => {
+  const res = await api.post<WorkspaceInvite>(`${workspacePath(workspaceId)}/invites`, { role })
+  return res.data
+}
+
+export const cancelWorkspaceInvite = async (workspaceId: string, inviteId: string): Promise<void> => {
+  await api.delete(`${workspacePath(workspaceId)}/invites/${encodeURIComponent(inviteId)}`)
+}
+
+export const getWorkspaceInvite = async (token: string): Promise<WorkspaceInvitePreview> => {
+  const res = await api.get<WorkspaceInvitePreview>(`/workspace-invites/${encodeURIComponent(token)}`)
+  return res.data
+}
+
+export const acceptWorkspaceInvite = async (token: string): Promise<{ workspace_id: string }> => {
+  const res = await api.post<{ workspace_id: string }>(`/workspace-invites/${encodeURIComponent(token)}/accept`)
+  return res.data
+}
+
+export const shareWithWorkspace = async (workspaceId: string, jobId: string): Promise<void> => {
+  await api.put(`${workspacePath(workspaceId)}/recordings/${encodeURIComponent(jobId)}`)
+}
+
+export const unshareFromWorkspace = async (workspaceId: string, jobId: string): Promise<void> => {
+  await api.delete(`${workspacePath(workspaceId)}/recordings/${encodeURIComponent(jobId)}`)
 }
 
 export default api

@@ -1,6 +1,12 @@
+/** The server sends times in UTC without saying so, and a browser would read those as local time. */
+export function parseDate(input: string | number | Date): Date {
+  const isUnmarked = typeof input === 'string' && /T\d{2}:\d{2}(:[\d.]+)?$/.test(input)
+  return new Date(isUnmarked ? `${input}Z` : input)
+}
+
 export function formatRelativeTime(dateInput: string | number | Date | null | undefined): string {
   if (!dateInput) return 'Recent'
-  const date = new Date(dateInput)
+  const date = parseDate(dateInput)
   if (isNaN(date.getTime())) return 'Recent'
 
   const now = new Date()
@@ -23,9 +29,14 @@ export function formatRelativeTime(dateInput: string | number | Date | null | un
   })
 }
 
+/** "1 member", "2 members". */
+export function count(amount: number, noun: string): string {
+  return `${amount} ${noun}${amount === 1 ? '' : 's'}`
+}
+
 export function formatFullDate(dateInput: string | number | Date | null | undefined): string {
   if (!dateInput) return ''
-  const date = new Date(dateInput)
+  const date = parseDate(dateInput)
   if (isNaN(date.getTime())) return ''
   return date.toLocaleString(undefined, {
     dateStyle: 'medium',

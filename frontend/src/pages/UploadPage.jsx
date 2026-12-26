@@ -1643,7 +1643,7 @@ export default function UploadPage() {
                     </span>
                   </div>
                   <span className="font-label-sm text-label-sm text-on-surface-variant">
-                    Requires ENABLE_PYANNOTE + HF_TOKEN; falls back to Speaker turns
+                    Requires ENABLE_PYANNOTE and HF_TOKEN; without them voices are compared by the built-in model
                   </span>
                 </div>
                 <input

@@ -9,6 +9,9 @@ export default function AuthPage() {
   const { login, signup, loginDemoAccount } = useAuth()
   const { showToast } = usePlayer()
 
+  // Pages that need an account send people here and want them back afterwards
+  const destination = location.state?.from || '/'
+
   // Detect mode from route path (/signup vs /login)
   const isInitialSignup = location.pathname.includes('signup')
   const [isSignUp, setIsSignUp] = useState(isInitialSignup)
@@ -48,7 +51,7 @@ export default function AuthPage() {
         await login(email, password)
         showToast('Welcome back! Signed in to EchoTag Studio.')
       }
-      navigate('/')
+      navigate(destination, { replace: true })
     } catch (err) {
       const detail =
         err.response?.data?.detail ||
@@ -68,7 +71,7 @@ export default function AuthPage() {
     try {
       await loginDemoAccount()
       showToast('Signed in as Alex Asthana (Demo Evaluator)')
-      navigate('/')
+      navigate(destination, { replace: true })
     } catch (err) {
       setErrorMessage('Could not initialize demo session: ' + err.message)
     } finally {

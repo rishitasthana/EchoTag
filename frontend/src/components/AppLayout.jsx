@@ -327,12 +327,45 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
                     <button
                       onClick={() => {
                         setProfileMenuOpen(false)
+                        navigate('/ask')
+                      }}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-on-surface hover:bg-surface-container transition-colors text-left"
+                    >
+                      <span className="material-symbols-outlined text-[16px] text-secondary">forum</span>
+                      <span>Ask Your Library</span>
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setProfileMenuOpen(false)
+                        navigate('/workspaces')
+                      }}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-on-surface hover:bg-surface-container transition-colors text-left"
+                    >
+                      <span className="material-symbols-outlined text-[16px] text-primary">groups</span>
+                      <span>Workspaces</span>
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setProfileMenuOpen(false)
                         navigate('/about/evaluation')
                       }}
                       className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-on-surface hover:bg-surface-container transition-colors text-left"
                     >
                       <span className="material-symbols-outlined text-[16px] text-secondary">analytics</span>
                       <span>Evaluation Metrics</span>
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setProfileMenuOpen(false)
+                        navigate('/monitoring')
+                      }}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-on-surface hover:bg-surface-container transition-colors text-left"
+                    >
+                      <span className="material-symbols-outlined text-[16px] text-primary">monitor_heart</span>
+                      <span>Monitoring</span>
                     </button>
 
                     <button
