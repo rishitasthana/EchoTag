@@ -1535,6 +1535,7 @@ export function ExportTabView({
       formats: [
         { label: 'Word Study Report (.docx)', desc: 'Formatted study notes, cue cards, quiz & chapter visuals', fmt: 'docx', icon: 'article' },
         { label: 'PowerPoint Slides (.pptx)', desc: 'Slide deck from study takeaways & chapter thumbnails', fmt: 'pptx', icon: 'slideshow' },
+        { label: 'Cue Cards for Anki / Quizlet (.txt)', desc: 'One card per line, ready to import into a flashcard app', fmt: 'cards', icon: 'style' },
       ],
     },
     {

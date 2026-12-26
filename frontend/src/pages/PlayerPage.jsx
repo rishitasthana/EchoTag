@@ -772,7 +772,7 @@ export default function PlayerPage({ isSharedView = false }) {
     }
 
     const ext = fmt.includes('/') ? fmt.split('/').pop() : fmt
-    const fileExt = ext === 'chapters' ? 'txt' : ext
+    const fileExt = ext === 'chapters' || ext === 'cards' ? 'txt' : ext
 
     if (isShared && token) {
       const downloadUrl = getSharedExportUrl(resolvedJobId, fmt, token, { redact: redactPii })
@@ -913,10 +913,11 @@ export default function PlayerPage({ isSharedView = false }) {
             <>
               <div className="spinner w-12 h-12" />
               <h2 className="font-headline-sm text-headline-sm font-bold text-on-surface">
-                Recording is currently {status || 'processing'}…
+                Recording is currently {status || 'processing'}
+                {normalStatus.progress != null ? ` (${Math.round(normalStatus.progress * 100)}%)` : '…'}
               </h2>
               <p className="font-body-md text-body-md text-on-surface-variant max-w-md">
-                The audio engine is executing Whisper transcription and chapter segmentation. This page will update automatically.
+                The audio engine is executing Whisper transcription and chapter segmentation. Long recordings can take an hour or more. This page will update automatically.
               </p>
               <button
                 onClick={() => navigate('/upload')}
@@ -1244,6 +1245,7 @@ export default function PlayerPage({ isSharedView = false }) {
                       study: [
                         { label: 'Word Study Report (.docx)', fmt: 'docx', icon: 'article' },
                         { label: 'PowerPoint Slides (.pptx)', fmt: 'pptx', icon: 'slideshow' },
+                        { label: 'Cue Cards for Anki / Quizlet (.txt)', fmt: 'cards', icon: 'style' },
                       ],
                       meeting: [
                         { label: 'Meeting Minutes (.docx)', fmt: 'meeting/docx', icon: 'assignment' },

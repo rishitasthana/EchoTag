@@ -280,6 +280,7 @@ export const streamJobEvents = (
       const reader = resp.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
+      let finished = false
 
       while (!controller.signal.aborted) {
         const { done, value } = await reader.read()
@@ -293,12 +294,18 @@ export const streamJobEvents = (
             const raw = line.slice(5).trim()
             if (!raw) continue
             try {
-              onEvent(JSON.parse(raw) as JobEventPayload)
+              const event = JSON.parse(raw) as JobEventPayload
+              finished = ['done', 'failed', 'not_found'].includes(String(event.status))
+              onEvent(event)
             } catch {
               // Ignore malformed SSE event payload
             }
           }
         }
+      }
+      // The server closes the stream after 10 minutes, and a long recording takes longer than that.
+      if (!finished && !controller.signal.aborted) {
+        throw new Error('Event stream ended before the recording was ready')
       }
     } catch (err) {
       if (!controller.signal.aborted) {

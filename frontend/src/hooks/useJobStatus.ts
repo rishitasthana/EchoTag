@@ -8,6 +8,8 @@ const TERMINAL_STATUSES = new Set(['done', 'failed'])
 
 export interface UseJobStatusReturn {
   status: string | null
+  /** Share of the recording transcribed so far (0 to 1), while transcribing */
+  progress: number | null
   error: string | null
   results: RecordingJob | null
   isLoading: boolean
@@ -21,6 +23,7 @@ export interface UseJobStatusReturn {
  */
 export function useJobStatus(jobId: string | null | undefined): UseJobStatusReturn {
   const [status, setStatus] = useState<string | null>(null)
+  const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [results, setResults] = useState<RecordingJob | null>(null)
   const [isLoading, setIsLoading] = useState<boolean>(!!jobId)
@@ -59,6 +62,7 @@ export function useJobStatus(jobId: string | null | undefined): UseJobStatusRetu
     try {
       const data = await getStatus(jobId)
       setStatus(data.status)
+      setProgress(data.progress ?? null)
       setError(data.error || null)
       setIsOfflineFallback(false)
 
@@ -117,5 +121,5 @@ export function useJobStatus(jobId: string | null | undefined): UseJobStatusRetu
     return () => stopPolling()
   }, [jobId, poll, stopPolling])
 
-  return { status, error, results, isLoading, isOfflineFallback, reloadResults }
+  return { status, progress, error, results, isLoading, isOfflineFallback, reloadResults }
 }

@@ -22,6 +22,15 @@ const formatFileSize = (bytes) => {
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`
 }
 
+/** Transcribing is the longest step, so it fills the bar from 10% to 55% as the server reports progress. */
+function transcribingStage(progress) {
+  if (typeof progress !== 'number') return { pipelineProgress: 10, stageName: 'Transcribing speech...' }
+  return {
+    pipelineProgress: Math.round(10 + progress * 45),
+    stageName: `Transcribing speech: ${Math.round(progress * 100)}%`,
+  }
+}
+
 export default function UploadPage() {
   const navigate = useNavigate()
   const { showToast } = usePlayer()
@@ -371,8 +380,7 @@ export default function UploadPage() {
               failItem(data.error)
             } else if (data.status === 'transcribing') {
               updateQueueItem(queueId, {
-                pipelineProgress: 40,
-                stageName: 'Whisper ASR: transcribing tokens...',
+                ...transcribingStage(data.progress),
               })
             } else if (data.status === 'speaker_tagging') {
               updateQueueItem(queueId, {
@@ -407,8 +415,7 @@ export default function UploadPage() {
               failItem(data.error)
             } else if (st === 'transcribing') {
               updateQueueItem(queueId, {
-                pipelineProgress: 40,
-                stageName: 'Whisper ASR: transcribing tokens...',
+                ...transcribingStage(data.progress),
               })
             } else if (st === 'speaker_tagging') {
               updateQueueItem(queueId, {
@@ -867,7 +874,7 @@ export default function UploadPage() {
                     {!isAuthenticated ? 'Sign in required to upload media' : 'Drop video, podcast, or audio files here'}
                   </span>
                   <span className="font-body-sm text-body-sm text-on-surface-variant">
-                    Supports MP4, MOV, MKV, WebM, MP3, WAV, M4A, FLAC, OGG up to 500MB (2-hour limit)
+                    Supports MP4, MOV, MKV, WebM, MP3, WAV, M4A, FLAC, OGG up to 500MB (4-hour limit)
                   </span>
                 </div>
 

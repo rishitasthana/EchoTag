@@ -22,7 +22,7 @@ export type JobStatus =
 
 export type GeneratorSource = 'local' | 'gemini' | 'openai'
 
-export type ExportFormat = 'html' | 'md' | 'srt' | 'vtt' | 'txt' | 'json' | 'docx' | 'pptx' | 'chapters'
+export type ExportFormat = 'html' | 'md' | 'srt' | 'vtt' | 'txt' | 'json' | 'docx' | 'pptx' | 'cards' | 'chapters'
 
 export type SummaryLength = 'tldr' | 'bullets' | 'detailed'
 
@@ -303,7 +303,7 @@ export interface JobStatusResponse {
   status: JobStatus | string
   failed_stage?: string | null
   error?: string | null
-  progress?: number
+  progress?: number | null
   stage?: string
 }
 
