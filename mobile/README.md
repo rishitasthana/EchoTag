@@ -113,7 +113,7 @@ You can also paste an API key from the web app's **Settings > API Keys**.
 ### Quick test
 
 1. Record a few seconds, pause, resume and stop. Listen back, then upload.
-2. Open the recording from Library and watch it reach **Ready**.
+2. Open the recording from Home and watch it reach **Ready**.
 3. Play it, tap a sentence, and switch to Chapters.
 4. Switch the phone to light mode. The app stays dark and easy to read.
 
