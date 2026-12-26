@@ -1,5 +1,12 @@
 # EchoTag Studio — Changelog
 
+## December 2026
+
+- **Ask Your Library**: Questions across all recordings, with links to the exact moment.
+- **Team Workspaces**: Shared recordings with owner, editor and viewer roles, and one-time invite links.
+- **Monitoring**: Processing times, failures and server health.
+- **Speakers by Voice**: Speakers told apart by voiceprints instead of pauses, for new and existing recordings.
+
 ## October - November 2026 Release
 
 ### Core Enhancements

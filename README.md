@@ -31,6 +31,10 @@ Everything works **100% offline out of the box** using built-in local models (`f
   - Entity index (`/entities`) across recordings (people, orgs, places, dates, numbers).
   - Semantic topic playlists (`/playlists`) with sequential queue playback, two-recording comparison (`/compare`), and FFmpeg custom clip export (`/clips`, capped at 10 minutes).
   - Speaker-filtered grounded Q&A (`"what did <speaker> say about ..."`), fluent telemetry (fillers, dead air, talk-time), and 60s sentiment timeline charts.
+- **Ask Your Library (RAG)**: One question across every recording (`POST /api/v1/ask`). Transcripts are split into overlapping passages, ranked with MiniLM embeddings and BM25 merged by reciprocal rank fusion, and each answer cites the exact sentence and second it comes from. Gemini or OpenAI writes the answer when a key is set; without one the best quotes are returned.
+- **Team Workspaces**: Shared recordings with owner, editor and viewer roles checked on the server for every request, and one-time invite links that are stored only as hashes.
+- **Monitoring Dashboard**: Processing time per pipeline stage, success rate, failures and speed, plus server health for administrators (`python -m scripts.set_admin <email>`).
+- **Speakers by Voice**: A small ONNX voiceprint model and hierarchical clustering tell speakers apart on the CPU, without a Hugging Face account (`python -m scripts.download_speaker_model`).
 - **Live Capture & Offline PWA**:
   - Browser `AudioWorklet` 16kHz PCM streaming over `/ws/live` with energy VAD, `tiny`/`base` Whisper live captions, concurrency/duration caps, and automatic pipeline queuing on stop.
   - Installable PWA shell (`vite-plugin-pwa`) caching UI assets + opened transcripts/chapters/notes for read-only offline reading without ever caching media files, tokens, or API keys.
@@ -235,7 +239,7 @@ Then visit `http://127.0.0.1:5173/about/evaluation` (or `GET /api/v1/evaluation`
 ## Known Limitations
 
 - **CPU ASR & Summarization Throughput**: Running `faster-whisper small` + `distilbart-cnn-12-6` on CPU (`int8`) is well suited for development and single-node use; long 1–2 hour recordings take several minutes unless GPU (`WHISPER_DEVICE=cuda`) or a cloud LLM (`GEMINI_API_KEY` / `OPENAI_API_KEY`) is enabled.
-- **Speaker Attribution**: Without `ENABLE_PYANNOTE=true` and `pyannote.audio` installed, speaker diarization uses acoustic pause gaps (**Speaker turns**) rather than neural voiceprint clustering.
+- **Speaker Attribution**: Voices are compared per transcript sentence, so a sentence in which two people speak gets one label, and similar voices can be merged. Without the voice model (and without `ENABLE_PYANNOTE=true`), speakers change at long pauses (**Speaker turns**).
 - **In-Process Sliding-Window Rate Limiting**: Built-in rate limiting in `app/core/rate_limit.py` uses in-memory per-process buckets; horizontally scaled multi-worker API deployments should place Redis or an API gateway in front.
 - **Local Filesystem Media Storage**: Uploaded media, WAVs, and thumbnails live under `UPLOAD_DIR` rather than an object store (S3/GCS), with daily retention cleanup handled by Celery Beat (`JOB_TTL_DAYS`).
 - **Offline PWA Scope**: For privacy and storage bounds, the PWA caches only the UI shell and the most recent 10 opened recordings' transcripts/chapters/notes in read-only mode — binary audio/video files, tokens, API keys, and webhook/integration secrets are never cached offline.
