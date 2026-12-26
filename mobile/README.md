@@ -8,7 +8,7 @@ The EchoTag app for iPhone and Android, built with Expo (React Native) and TypeS
 - **Studio**: opens the recording you had open last.
 - **Player**: audio and video, transcript that follows along, chapters, tap to seek, 15-second skips and playback speed.
 - **Each recording**: summaries, action items, study, meeting and podcast lenses, Ask, analytics, editing of the transcript, chapters and speakers, clips, share links and exports.
-- **Account** (the button at the top right): live captions, playlists, people, places and dates, compare, vocabulary, podcast feeds, integrations, API keys, webhooks, web sign-ins and the accuracy report.
+- **Account** (the button at the top right): questions across the library, workspaces, monitoring, live captions, playlists, people, places and dates, compare, vocabulary, podcast feeds, integrations, API keys, webhooks, web sign-ins and the accuracy report.
 
 It has the same dark look as the web app, whatever the phone's own setting.
 
@@ -140,7 +140,7 @@ npx eas-cli@latest build --platform android --profile preview
 
 - Recording pauses while the phone is locked or another app is open, and continues when you return. That time isn't recorded.
 - Closing the app while recording loses that recording. After you tap **Stop**, it is kept until you upload or discard it.
-- Recordings can be up to 2 hours and 500 MB, which are the backend's default limits.
+- Recordings can be up to 4 hours and 500 MB, which are the backend's default limits.
 - Live captions are lost if the connection drops before you stop. Record keeps the sound on the phone, so use it for anything important.
 - Share links open the web app at your computer's address, so they work only on the same network.
 - The app needs a connection to the backend. There is no offline mode.
