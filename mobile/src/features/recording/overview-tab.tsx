@@ -26,7 +26,7 @@ interface OverviewTabProps {
 }
 
 export function OverviewTab({ recording, onSeek }: OverviewTabProps) {
-  const { credentials, jobId, details, update } = recording;
+  const { credentials, jobId, details, update, canEdit } = recording;
   const [lens, setCurrentLens] = useState(() => toLens(details.lens));
   const suggested = toLens(details.suggested_lens);
 
@@ -34,7 +34,7 @@ export function OverviewTab({ recording, onSeek }: OverviewTabProps) {
     setCurrentLens(next);
     update({ lens: next });
     // Only remembers the choice for next time, so a failure isn't worth a message.
-    setLens(credentials, jobId, next).catch(() => {});
+    if (canEdit) setLens(credentials, jobId, next).catch(() => {});
   }
 
   const jobTasks = details.action_items.flatMap(({ task, text, ...rest }) => {
@@ -76,7 +76,7 @@ interface LensContentProps extends OverviewTabProps {
 }
 
 function LensContent({ lens, recording, onSeek }: LensContentProps) {
-  const { credentials, jobId, details, update, isRedacted } = recording;
+  const { credentials, jobId, details, update, isRedacted, canEdit } = recording;
   const { isBusy, error, run } = useAction();
   const stored = details.lens_outputs[lens];
   const output = isLensOutput(stored) ? stored : null;
@@ -94,15 +94,19 @@ function LensContent({ lens, recording, onSeek }: LensContentProps) {
           <Text>
             {output ? 'The chapters changed after this was made, so it may be out of date.' : DESCRIPTIONS[lens]}
           </Text>
-          <Button icon="bolt" label={output ? 'Update' : 'Create'} onPress={generate} loading={isBusy} disabled={isRedacted} />
+          <Button icon="bolt" label={output ? 'Update' : 'Create'} onPress={generate} loading={isBusy} disabled={!canEdit} />
           <Text variant="small" color="textMuted">
-            {isRedacted ? 'Show personal details again to do this.' : 'This can take a few minutes for a long recording.'}
+            {isRedacted
+              ? 'Show personal details again to do this.'
+              : canEdit
+                ? 'This can take a few minutes for a long recording.'
+                : 'You can only view this recording, so ask an editor to do this.'}
           </Text>
         </Card>
       )}
       <ErrorMessage message={error} />
       {output ? <LensItems lens={lens} items={output.items} recording={recording} onSeek={onSeek} /> : null}
-      {output && !output.stale && !isRedacted ? (
+      {output && !output.stale && canEdit ? (
         <Button label="Create again" variant="secondary" onPress={generate} loading={isBusy} />
       ) : null}
     </>

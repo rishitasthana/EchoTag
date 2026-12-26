@@ -16,6 +16,7 @@ import { Transcript } from '@/features/player/transcript';
 import { useAction } from '@/hooks/use-action';
 import { spacing } from '@/theme';
 
+import { RecogniseSpeakers } from './recognise-speakers';
 import { listSpeakers } from './speakers';
 import type { Recording } from './use-recording';
 
@@ -29,7 +30,7 @@ interface TranscriptTabProps {
 }
 
 export function TranscriptTab({ recording, chapters, position, onSeek }: TranscriptTabProps) {
-  const { details, isRedacted } = recording;
+  const { details, canEdit } = recording;
   const { transcript } = details;
   const [panel, setPanel] = useState<Panel>(null);
   const [searchText, setSearchText] = useState('');
@@ -54,7 +55,7 @@ export function TranscriptTab({ recording, chapters, position, onSeek }: Transcr
           label={panel === 'search' ? 'Close search' : 'Search this transcript'}
           onPress={() => toggle('search')}
         />
-        {isRedacted ? null : (
+        {canEdit ? (
           <>
             <IconButton
               icon="edit"
@@ -63,7 +64,7 @@ export function TranscriptTab({ recording, chapters, position, onSeek }: Transcr
             />
             <IconButton icon="speakers" label="Name the speakers" onPress={() => setIsNamingSpeakers(true)} />
           </>
-        )}
+        ) : null}
       </View>
       {panel === 'search' ? (
         <View style={styles.panel}>
@@ -163,6 +164,7 @@ function SpeakersDialog({ recording, onClose }: DialogProps) {
       {speakers.map((name) => (
         <ListRow key={name} title={name} onPress={() => setRenaming(name)} />
       ))}
+      <RecogniseSpeakers recording={recording} />
       <Button label="Close" variant="secondary" onPress={onClose} />
     </Dialog>
   );

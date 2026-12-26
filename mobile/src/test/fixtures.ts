@@ -49,6 +49,9 @@ export function makeJobDetails(overrides: Partial<JobDetails> = {}): JobDetails 
     filler_timestamps: [],
     dead_air_timestamps: [],
     pii_redaction: null,
+    access_role: 'owner',
+    workspace_ids: [],
+    speaker_detection: null,
     ...overrides,
   };
 }

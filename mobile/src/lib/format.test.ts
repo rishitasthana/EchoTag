@@ -1,6 +1,6 @@
 import { failureTitle, statusLabel } from '@/features/processing/job-stages';
 
-import { formatDuration, parseServerDate, parseDuration } from './format';
+import { formatDuration, formatElapsed, parseServerDate, parseDuration } from './format';
 
 test('formats durations', () => {
   expect([0, 59.6, 75, 3675].map(formatDuration)).toEqual(['0:00', '0:59', '1:15', '1:01:15']);
@@ -25,4 +25,8 @@ test('labels known and unknown stages', () => {
 test('reads times the way they are shown', () => {
   expect(['1:15', '1:01:15', ' 90 ', '0:00'].map(parseDuration)).toEqual([75, 3675, 90, 0]);
   expect(['', '1:', 'abc', '-5', '1:2:3:4'].map(parseDuration)).toEqual([null, null, null, null, null]);
+});
+
+test('says how long something took', () => {
+  expect([0.2, 59.7, 75, 3675, 200_000].map(formatElapsed)).toEqual(['under 1 s', '1 min 0 s', '1 min 15 s', '1 h 1 min', '2 days']);
 });

@@ -19,6 +19,7 @@ import { confirm } from '@/lib/confirm';
 import { shareLink } from './share-links';
 import type { Recording } from './use-recording';
 import { useShareFile } from './use-share-file';
+import { WorkspacesCard } from './workspaces-card';
 
 /** Every export in backend/app/api/v1/exports.py. The PDF is made on the phone from the web page. */
 const EXPORTS = [
@@ -70,13 +71,14 @@ export function ShareTab({ recording, position, onClip }: ShareTabProps) {
   return (
     <TabScroll>
       <PrivacyCard recording={recording} />
-      <LinkCard recording={recording} position={position} />
+      {recording.isOwner ? <LinkCard recording={recording} position={position} /> : null}
+      {recording.isOwner ? <WorkspacesCard recording={recording} /> : null}
       <Card icon="clip" title="Clip">
         <Text color="textMuted">Cut out a part of the recording, up to 10 minutes long.</Text>
         <Button icon="clip" label="Make a clip" onPress={onClip} />
       </Card>
       <ExportCards recording={recording} />
-      <SendCard recording={recording} />
+      {recording.isOwner ? <SendCard recording={recording} /> : null}
     </TabScroll>
   );
 }

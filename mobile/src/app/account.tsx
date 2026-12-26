@@ -22,6 +22,8 @@ import { confirm } from '@/lib/confirm';
 import { colors, radius, spacing } from '@/theme';
 
 const TOOLS = [
+  { href: '/tools/ask', icon: 'search', title: 'Ask your library', description: 'One question, answered from all recordings' },
+  { href: '/tools/workspaces', icon: 'meeting', title: 'Workspaces', description: 'Share recordings with a team' },
   { href: '/tools/live', icon: 'mic', title: 'Live captions', description: 'See words appear as people speak' },
   { href: '/tools/playlists', icon: 'playlist', title: 'Playlists', description: 'The best moments on one topic, from all recordings' },
   { href: '/tools/entities', icon: 'entities', title: 'People, places and dates', description: 'Everything mentioned in your recordings' },
@@ -35,6 +37,7 @@ const SETTINGS = [
   { href: '/tools/api-keys', icon: 'key', title: 'API keys', description: 'Access for other apps and scripts' },
   { href: '/tools/webhooks', icon: 'webhook', title: 'Webhooks', description: 'Tell another service when a recording is ready' },
   { href: '/tools/sessions', icon: 'security', title: 'Web sign-ins', description: 'Browsers signed in to your account' },
+  { href: '/tools/monitoring', icon: 'length', title: 'Monitoring', description: 'Processing times, failures and server health' },
   { href: '/tools/evaluation', icon: 'analytics', title: 'Accuracy report', description: 'How well the server transcribes test recordings' },
 ] as const;
 

@@ -48,3 +48,14 @@ export function parseDuration(text: string): number | null {
   if (parts.length > 3 || !parts.every((part) => /^\d+$/.test(part))) return null;
   return parts.reduce((total, part) => total * 60 + Number(part), 0);
 }
+
+/** How long something took, in words: 75 → "1 min 15 s". */
+export function formatElapsed(seconds: number): string {
+  if (seconds < 1) return 'under 1 s';
+  const total = Math.round(seconds);
+  if (total < 60) return `${total} s`;
+  const minutes = Math.floor(total / 60);
+  if (minutes < 60) return `${minutes} min ${total % 60} s`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${hours} h ${minutes % 60} min` : plural(Math.floor(hours / 24), 'day');
+}

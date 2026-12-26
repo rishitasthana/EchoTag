@@ -73,6 +73,9 @@ function RootNavigator() {
           <Stack.Screen name="job/[id]" options={{ title: 'Studio' }} />
           {/* Each of these has its own title at the top of the page. */}
           <Stack.Screen name="tools/live" options={{ title: 'Tools' }} />
+          <Stack.Screen name="tools/ask" options={{ title: 'Tools' }} />
+          <Stack.Screen name="tools/workspaces" options={{ title: 'Tools' }} />
+          <Stack.Screen name="tools/workspaces/[id]" options={{ title: 'Tools' }} />
           <Stack.Screen name="tools/playlists" options={{ title: 'Tools' }} />
           <Stack.Screen name="tools/playlists/[id]" options={{ title: 'Tools' }} />
           <Stack.Screen name="tools/entities" options={{ title: 'Tools' }} />
@@ -83,6 +86,7 @@ function RootNavigator() {
           <Stack.Screen name="tools/api-keys" options={{ title: 'Settings' }} />
           <Stack.Screen name="tools/webhooks" options={{ title: 'Settings' }} />
           <Stack.Screen name="tools/sessions" options={{ title: 'Settings' }} />
+          <Stack.Screen name="tools/monitoring" options={{ title: 'Settings' }} />
           <Stack.Screen name="tools/evaluation" options={{ title: 'Settings' }} />
         </Stack.Protected>
         <Stack.Protected guard={credentials === null}>

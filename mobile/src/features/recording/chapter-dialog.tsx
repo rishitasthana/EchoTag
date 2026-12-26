@@ -24,7 +24,7 @@ interface ChapterDialogProps {
 }
 
 export function ChapterDialog({ recording, chapter, isLast, onClip, onClose }: ChapterDialogProps) {
-  const { credentials, jobId, details, update, isRedacted } = recording;
+  const { credentials, jobId, details, update, isRedacted, canEdit } = recording;
   const router = useRouter();
   const { isBusy, busyKey, error, run } = useAction();
   const [step, setStep] = useState<'menu' | 'rename' | 'split'>('menu');
@@ -108,6 +108,10 @@ export function ChapterDialog({ recording, chapter, isLast, onClip, onClose }: C
               }}
             />
           ))}
+        </>
+      ) : null}
+      {chapterId && canEdit ? (
+        <>
           <Button label="Rename" variant="secondary" onPress={() => setStep('rename')} disabled={isBusy} />
           <Button label="Split" variant="secondary" onPress={() => setStep('split')} disabled={isBusy} />
           {isLast ? null : (

@@ -64,6 +64,10 @@ export const isSentimentTimeline = object({
 export const isLensOutput = object({ generated_by: string, stale: optional(boolean), items: isRecord });
 export type LensOutput = Infer<typeof isLensOutput>;
 
+/** The work of telling speakers apart by voice. `status` is idle, running, done or failed. */
+export const isSpeakerDetection = object({ status: string, progress: optional(number), error: optional(string) });
+export type SpeakerDetection = Infer<typeof isSpeakerDetection>;
+
 export const isJobDetails = object({
   job_id: string,
   filename: string,
@@ -92,6 +96,10 @@ export const isJobDetails = object({
   filler_timestamps: array(number),
   dead_air_timestamps: array(object({ start: number, end: number })),
   pii_redaction: optional(isRecord),
+  // Missing on servers from before workspaces, where every recording is the user's own.
+  access_role: optional(string),
+  workspace_ids: optional(array(string)),
+  speaker_detection: optional(isSpeakerDetection),
 });
 export type JobDetails = Infer<typeof isJobDetails>;
 

@@ -107,7 +107,7 @@ interface RecordingTabsProps {
 }
 
 function RecordingTabs({ recording, initialView, player, video }: RecordingTabsProps) {
-  const { credentials, jobId, title, details, update } = recording;
+  const { credentials, jobId, title, details, update, isOwner } = recording;
   const { seekTo, position, duration } = player;
   const router = useRouter();
   const [view, setView] = useState(initialView);
@@ -141,6 +141,7 @@ function RecordingTabs({ recording, initialView, player, video }: RecordingTabsP
               <View style={styles.badges}>
                 <Badge icon={isVideo ? 'video' : 'audio'} label={isVideo ? 'Video' : 'Audio'} tone="primary" />
                 {details.language ? <Badge label={details.language.toUpperCase()} /> : null}
+                {isOwner ? null : <Badge label="Shared with you" />}
               </View>
               <Text variant="heading" numberOfLines={2}>
                 {title}
@@ -149,11 +150,7 @@ function RecordingTabs({ recording, initialView, player, video }: RecordingTabsP
                 {formatDuration(duration)} • {plural(speakerCount, 'speaker')} • {plural(chapters.length, 'chapter')}
               </Text>
             </View>
-            <IconButton
-              icon="menu"
-              label="Recording options"
-              onPress={() => setIsMenuOpen(true)}
-            />
+            {isOwner ? <IconButton icon="menu" label="Recording options" onPress={() => setIsMenuOpen(true)} /> : null}
           </View>
           <Choices label="Parts of this recording" role="tab" tone="light" options={TABS} value={view} onChange={setView} />
         </View>

@@ -7,8 +7,10 @@ import {
   isChapters,
   isLensOutput,
   isOk,
+  isSpeakerDetection,
   type ActionItem,
   type LensOutput,
+  type SpeakerDetection,
   type TranscriptSegment,
 } from './types';
 
@@ -125,6 +127,16 @@ export function askQuestion(
     isValid: isAnswer,
     timeoutMs: SLOW_TIMEOUT_MS,
   });
+}
+
+// Speakers by voice
+
+export async function detectSpeakers(credentials: ApiCredentials, jobId: string): Promise<void> {
+  await request(credentials, jobPath(jobId, '/speakers/detect'), { method: 'POST', body: {}, isValid: isRecord });
+}
+
+export function getSpeakerDetection(credentials: ApiCredentials, jobId: string, signal: AbortSignal): Promise<SpeakerDetection> {
+  return request(credentials, jobPath(jobId, '/speakers/detect'), { isValid: isSpeakerDetection, signal });
 }
 
 // Editing

@@ -22,7 +22,7 @@ interface Task {
  * meeting lens instead, whose items are in the same order the web app counts them in.
  */
 export function ActionItems({ recording, tasks }: { recording: Recording; tasks: Task[] }) {
-  const { credentials, jobId, details, update, isRedacted } = recording;
+  const { credentials, jobId, details, update, canEdit } = recording;
   const { busyKey, isBusy, error, run } = useAction();
   if (tasks.length === 0) return null;
 
@@ -39,7 +39,7 @@ export function ActionItems({ recording, tasks }: { recording: Recording; tasks:
             description={about || undefined}
             // Moves at once, and goes back by itself if saving fails.
             value={busyKey === String(index) ? !isDone : isDone}
-            disabled={isBusy || isRedacted}
+            disabled={isBusy || !canEdit}
             onChange={(done) =>
               void run(async () => {
                 update({ action_items: await setActionItemDone(credentials, jobId, index, done) });
