@@ -32,6 +32,7 @@ import {
   updateTranscript,
 } from '../api/client'
 import { usePlayer } from '../context/usePlayer'
+import { rememberRecording } from '../utils/studioRecording'
 
 const LENS_OPTIONS = [
   { id: 'overview', label: 'Overview' },
@@ -80,6 +81,10 @@ export default function PlayerPage({ isSharedView = false }) {
   const isLoading = isShared ? sharedLoading : normalStatus.isLoading
   const status = isShared ? (sharedResults ? 'done' : 'loading') : normalStatus.status
   const jobError = isShared ? null : normalStatus.error
+
+  useEffect(() => {
+    if (!isShared && jobId && status) rememberRecording(jobId)
+  }, [isShared, jobId, status])
   const isDemo = false
   const isVideo = results?.media_type === 'video' || /\.(mp4|mov|mkv|webm|avi)$/i.test(results?.filename || '')
 
@@ -889,7 +894,8 @@ export default function PlayerPage({ isSharedView = false }) {
   }
 
   if (!results && status !== 'done') {
-    const isFailed = status === 'failed'
+    const isMissing = !status && Boolean(jobError)
+    const isFailed = status === 'failed' || isMissing
     return (
       <AppLayout subtitle="Studio">
         <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4 text-center px-4">
@@ -897,7 +903,7 @@ export default function PlayerPage({ isSharedView = false }) {
             <>
               <span className="material-symbols-outlined text-5xl text-error">error</span>
               <h2 className="font-headline-sm text-headline-sm font-bold text-on-surface">
-                Recording Processing Failed
+                {isMissing ? 'Recording Not Available' : 'Recording Processing Failed'}
               </h2>
               <p className="font-body-md text-body-md text-on-surface-variant max-w-md">
                 {jobError || 'An error occurred during audio processing.'}

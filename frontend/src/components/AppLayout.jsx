@@ -2,6 +2,8 @@ import React, { useState, useRef, useEffect } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { usePlayer } from '../context/usePlayer'
 import { useAuth } from '../context/useAuth'
+import { getRecentJobs } from '../api/client'
+import { lastOpenedRecording, pickStudioRecording } from '../utils/studioRecording'
 
 export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Home' }) {
   const location = useLocation()
@@ -115,6 +117,33 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
   }, [])
 
   const currentPath = location.pathname
+
+  async function openStudio() {
+    if (currentPath.startsWith('/player')) {
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+      return
+    }
+    if (!isAuthenticated) {
+      showToast('Sign in to open your recordings in Studio')
+      navigate('/login')
+      return
+    }
+    const preferredId = currentJobId || lastOpenedRecording()
+    try {
+      const data = await getRecentJobs()
+      const jobId = pickStudioRecording(Array.isArray(data) ? data : data.jobs || [], preferredId)
+      if (jobId) {
+        navigate(`/player/${jobId}`)
+      } else {
+        showToast('Add a recording first, then open it in Studio')
+        navigate('/upload')
+      }
+    } catch {
+      // Finished recordings can be read offline, so still try the last one
+      if (preferredId) navigate(`/player/${preferredId}`)
+      else showToast('Could not reach the server to open Studio')
+    }
+  }
   const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
 
   return (
@@ -537,10 +566,7 @@ export default function AppLayout({ children, _title = 'EchoTag', subtitle = 'Ho
 
           {/* Studio Player / Active */}
           <button
-            onClick={() => {
-              if (currentJobId) navigate(`/player/${currentJobId}`)
-              else navigate('/explore')
-            }}
+            onClick={openStudio}
             className={`flex flex-col items-center justify-center min-w-[54px] min-h-[48px] gap-0.5 transition-colors ${currentPath.startsWith('/player') ? 'text-secondary font-bold' : 'text-on-surface-variant hover:text-on-surface'
               }`}
           >
