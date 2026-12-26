@@ -12,13 +12,12 @@ import { Text } from '@/components/text';
 import { Controls } from '@/features/player/controls';
 import { usePlayer } from '@/features/player/use-player';
 import { formatDuration } from '@/lib/format';
-import { spacing, useTheme } from '@/theme';
+import { spacing, colors } from '@/theme';
 
 /** The player reports its position four times a second, so a clip can end between two reports. */
 const END_MARGIN_SECONDS = 0.25;
 
 export function PlaylistPlayer({ credentials, playlist }: { credentials: ApiCredentials; playlist: Playlist }) {
-  const { colors } = useTheme();
   const { clips } = playlist;
   const [index, setIndex] = useState<number | null>(null);
   const [continues, setContinues] = useState(true);

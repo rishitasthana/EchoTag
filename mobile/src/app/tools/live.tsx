@@ -6,6 +6,7 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Choices } from '@/components/choices';
 import { ErrorMessage } from '@/components/error-message';
+import { PageHeader } from '@/components/page-header';
 import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
 import { TextField } from '@/components/text-field';
@@ -26,11 +27,13 @@ export default signedIn(function LiveScreen({ credentials }) {
 
   return (
     <Screen edges={['bottom']}>
+      <PageHeader icon="mic" eyebrow="Live studio" title="Live captions" description="See words appear as people speak." />
       {phase === 'idle' ? (
         <Card>
           <Text color="textMuted">
             Shows words as they&apos;re spoken, then saves the sound as a normal recording. It needs a steady connection: if
-            the connection drops, the recording is lost. For anything important, use Record instead.
+            the connection drops, the recording is lost. For anything important, use the
+            microphone under Upload instead.
           </Text>
           <TextField label="Title (optional)" value={title} onChangeText={setTitle} />
           <Text variant="small" bold>
@@ -50,6 +53,7 @@ export default signedIn(function LiveScreen({ credentials }) {
             </>
           ) : null}
           <Button
+            icon="mic"
             label={savedJobId ? 'Start another' : 'Start'}
             variant={savedJobId ? 'secondary' : 'primary'}
             onPress={() => void start({ title, lens })}
@@ -61,7 +65,7 @@ export default signedIn(function LiveScreen({ credentials }) {
             {phase === 'live' ? `Live ${formatDuration(seconds)}` : phase === 'saving' ? 'Saving…' : 'Connecting…'}
           </Text>
           <ErrorMessage message={error} />
-          <Button label="Stop and save" onPress={() => stop(true)} disabled={phase !== 'live'} loading={phase === 'saving'} />
+          <Button icon="stop" label="Stop and save" onPress={() => stop(true)} disabled={phase !== 'live'} loading={phase === 'saving'} />
           <Button
             label={phase === 'connecting' ? 'Cancel' : 'Discard'}
             variant="secondary"

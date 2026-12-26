@@ -2,7 +2,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/text';
 import { formatDuration } from '@/lib/format';
-import { spacing, useTheme, type Colors } from '@/theme';
+import { spacing, colors, type Colors } from '@/theme';
 
 const CHART_HEIGHT = 96;
 const MIN_FRACTION = 0.06;
@@ -18,7 +18,6 @@ interface Bar {
 
 /** One bar for each part of the recording, from start to end. Tapping a bar plays from there. */
 export function TimeChart({ bars, onSeek }: { bars: Bar[]; onSeek: (seconds: number) => void }) {
-  const { colors } = useTheme();
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chart}>
       {bars.map(({ start, height, label, color = 'primary' }) => (

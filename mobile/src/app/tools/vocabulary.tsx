@@ -6,6 +6,7 @@ import { Card } from '@/components/card';
 import { ErrorMessage } from '@/components/error-message';
 import { IconButton } from '@/components/icon-button';
 import { ListRow } from '@/components/list-row';
+import { PageHeader } from '@/components/page-header';
 import { ResourceView } from '@/components/resource-view';
 import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
@@ -29,7 +30,7 @@ export default signedIn(function VocabularyScreen({ credentials }) {
 
   return (
     <Screen edges={['bottom']}>
-      <Text color="textMuted">EchoTag listens for these names and words in every new recording.</Text>
+      <PageHeader icon="vocabulary" eyebrow="Vocabulary" title="Your words" description="EchoTag listens for these names and words in every new recording." />
       <Card>
         <TextField label="New word or name" value={text} onChangeText={setText} autoCorrect={false} />
         <ErrorMessage message={error} />
@@ -43,7 +44,7 @@ export default signedIn(function VocabularyScreen({ credentials }) {
             terms.map(({ term_id: id, term }) => (
               <ListRow key={id} title={term}>
                 <IconButton
-                  icon={{ ios: 'trash', android: 'delete' }}
+                  icon="delete"
                   label={`Remove ${term}`}
                   disabled={isBusy}
                   loading={busyKey === id}

@@ -13,10 +13,10 @@ import {
 } from './types';
 
 export const LENSES = [
-  { value: 'overview', label: 'Overview' },
-  { value: 'study', label: 'Study' },
-  { value: 'meeting', label: 'Meeting' },
-  { value: 'podcast', label: 'Podcast' },
+  { value: 'overview', label: 'Overview', icon: 'overview' },
+  { value: 'study', label: 'Study', icon: 'study' },
+  { value: 'meeting', label: 'Meeting', icon: 'meeting' },
+  { value: 'podcast', label: 'Podcast', icon: 'podcast' },
 ] as const;
 export type Lens = (typeof LENSES)[number]['value'];
 

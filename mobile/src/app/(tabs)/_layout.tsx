@@ -1,31 +1,26 @@
-import { NativeTabs } from 'expo-router/native-tabs';
+import { Tabs } from 'expo-router/js-tabs';
 
-import { useTheme } from '@/theme';
+import { AppHeader } from '@/features/navigation/app-header';
+import { BottomBar } from '@/features/navigation/bottom-bar';
+import { colors } from '@/theme';
 
 export default function TabsLayout() {
-  const { colors } = useTheme();
   return (
-    <NativeTabs tintColor={colors.primary} backgroundColor={colors.surface} indicatorColor={colors.surfaceHigh}>
-      <NativeTabs.Trigger name="index">
-        <NativeTabs.Trigger.Icon sf="waveform" md="graphic_eq" />
-        <NativeTabs.Trigger.Label>Library</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="search">
-        <NativeTabs.Trigger.Icon sf="magnifyingglass" md="search" />
-        <NativeTabs.Trigger.Label>Search</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="record">
-        <NativeTabs.Trigger.Icon sf="mic" md="mic" />
-        <NativeTabs.Trigger.Label>Record</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="upload">
-        <NativeTabs.Trigger.Icon sf="square.and.arrow.up" md="upload" />
-        <NativeTabs.Trigger.Label>Upload</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="more">
-        <NativeTabs.Trigger.Icon sf="ellipsis.circle" md="more_horiz" />
-        <NativeTabs.Trigger.Label>More</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-    </NativeTabs>
+    <Tabs
+      tabBar={({ state, navigateToTab }) => (
+        <BottomBar current={state.routes[state.index]?.name} onNavigate={(name) => {
+            const route = state.routes.find((candidate) => candidate.name === name);
+            if (route) navigateToTab(route.key);
+          }} />
+      )}
+      screenOptions={{
+        header: ({ options }) => <AppHeader section={options.title ?? ''} />,
+        sceneStyle: { backgroundColor: colors.background },
+      }}
+    >
+      <Tabs.Screen name="index" options={{ title: 'Home' }} />
+      <Tabs.Screen name="explore" options={{ title: 'Library' }} />
+      <Tabs.Screen name="upload" options={{ title: 'Upload' }} />
+    </Tabs>
   );
 }

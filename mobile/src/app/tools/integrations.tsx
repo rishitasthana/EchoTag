@@ -12,6 +12,7 @@ import {
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { ErrorMessage } from '@/components/error-message';
+import { PageHeader } from '@/components/page-header';
 import { ResourceView } from '@/components/resource-view';
 import { Screen } from '@/components/screen';
 import { SwitchRow } from '@/components/switch-row';
@@ -25,7 +26,7 @@ export default signedIn(function IntegrationsScreen({ credentials }) {
   const integrations = useApi(credentials, getIntegrations);
   return (
     <Screen edges={['bottom']}>
-      <Text color="textMuted">Send finished notes to other apps. Each recording has the buttons under Share.</Text>
+      <PageHeader icon="link" eyebrow="Integrations" title="Connect other apps" description="Send finished notes to other apps. Each recording has the buttons under Share." />
       <ResourceView resource={integrations}>
         {(settings) => {
           const props = { credentials, settings, onSaved: integrations.setData };

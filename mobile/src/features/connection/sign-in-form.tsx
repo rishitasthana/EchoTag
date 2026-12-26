@@ -69,6 +69,7 @@ export function SignInForm() {
         />
       ) : null}
       <Choices
+        segmented
         label="How to sign in"
         role="tab"
         options={MODES}
@@ -82,6 +83,7 @@ export function SignInForm() {
         {mode === 'key' ? (
           <TextField
             label="API key"
+            icon="key"
             hint="In the EchoTag web app, open Settings and generate a key with read and write access."
             value={apiKey}
             onChangeText={setApiKey}
@@ -94,10 +96,11 @@ export function SignInForm() {
         ) : (
           <>
             {mode === 'signup' ? (
-              <TextField label="Name" value={name} onChangeText={setName} autoComplete="name" textContentType="name" />
+              <TextField label="Name" icon="account" value={name} onChangeText={setName} autoComplete="name" textContentType="name" />
             ) : null}
             <TextField
               label="Email"
+              icon="mail"
               value={email}
               onChangeText={setEmail}
               keyboardType="email-address"
@@ -108,6 +111,7 @@ export function SignInForm() {
             />
             <TextField
               label="Password"
+              icon="lock"
               hint={mode === 'signup' ? `At least ${MIN_PASSWORD_LENGTH} characters.` : undefined}
               value={password}
               onChangeText={setPassword}
@@ -120,6 +124,7 @@ export function SignInForm() {
             {mode === 'password' && hasCode ? (
               <TextField
                 label="Two-step code"
+                icon="security"
                 hint="From your authenticator app, or one of your recovery codes."
                 value={totpCode}
                 onChangeText={setTotpCode}
@@ -132,6 +137,7 @@ export function SignInForm() {
         )}
         <ErrorMessage message={apiUrl.ok ? error : apiUrl.message} />
         <Button
+          icon="login"
           label={mode === 'key' ? 'Connect' : mode === 'signup' ? 'Create account' : 'Sign in'}
           onPress={submit}
           disabled={!apiUrl.ok || !isReady || isBusy}

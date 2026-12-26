@@ -6,6 +6,7 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Choices } from '@/components/choices';
 import { ErrorMessage } from '@/components/error-message';
+import { PageHeader } from '@/components/page-header';
 import { ResourceView } from '@/components/resource-view';
 import { Screen } from '@/components/screen';
 import { SwitchRow } from '@/components/switch-row';
@@ -59,6 +60,7 @@ export default signedIn(function FeedsScreen({ credentials }) {
 
   return (
     <Screen edges={['bottom']}>
+      <PageHeader icon="feed" eyebrow="Podcast RSS" title="Podcast feeds" description="Follow a podcast and new episodes are added automatically." />
       <Card>
         <Text variant="heading">Follow a podcast</Text>
         <TextField

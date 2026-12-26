@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
 
-import { radius, spacing, useTheme } from '@/theme';
+import { radius, spacing, colors } from '@/theme';
 
 import { Text } from './text';
 
@@ -14,7 +14,6 @@ interface DialogProps {
 
 /** A panel over the current screen. Tapping outside it, or Back on Android, closes it. */
 export function Dialog({ isOpen, title, onClose, children }: DialogProps) {
-  const { colors } = useTheme();
   return (
     <Modal visible={isOpen} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.fill}>

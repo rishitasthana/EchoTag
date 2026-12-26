@@ -3,6 +3,7 @@ import { Button } from '@/components/button';
 import { ErrorMessage } from '@/components/error-message';
 import { IconButton } from '@/components/icon-button';
 import { ListRow } from '@/components/list-row';
+import { PageHeader } from '@/components/page-header';
 import { ResourceView } from '@/components/resource-view';
 import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
@@ -27,9 +28,12 @@ export default signedIn(function SessionsScreen({ credentials }) {
 
   return (
     <Screen edges={['bottom']}>
-      <Text color="textMuted">
-        Browsers signed in to the web app. Phones and scripts use API keys, which you can remove under API keys.
-      </Text>
+      <PageHeader
+        icon="security"
+        eyebrow="Sessions and security"
+        title="Web sign-ins"
+        description="Browsers signed in to the web app. Phones and scripts use API keys, which you can remove under API keys."
+      />
       <ErrorMessage message={error} />
       <ResourceView resource={sessions}>
         {(items) =>
@@ -46,7 +50,7 @@ export default signedIn(function SessionsScreen({ credentials }) {
                     description={[session.ip_address, lastUsed && `last used ${formatDate(lastUsed)}`].filter(Boolean).join(' · ')}
                   >
                     <IconButton
-                      icon={{ ios: 'rectangle.portrait.and.arrow.right', android: 'logout' }}
+                      icon="logout"
                       label={`Sign out ${session.user_agent || 'this browser'}`}
                       disabled={isBusy}
                       loading={busyKey === id}

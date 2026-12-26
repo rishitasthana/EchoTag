@@ -9,6 +9,7 @@ import { Card } from '@/components/card';
 import { Dialog } from '@/components/dialog';
 import { ErrorMessage } from '@/components/error-message';
 import { ListRow } from '@/components/list-row';
+import { PageHeader } from '@/components/page-header';
 import { ResourceView } from '@/components/resource-view';
 import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
@@ -34,6 +35,7 @@ export default signedIn(function CompareScreen({ credentials }) {
 
   return (
     <Screen edges={['bottom']}>
+      <PageHeader icon="compare" eyebrow="Compare" title="Compare recordings" description="See what two recordings share and where they differ." />
       <ResourceView resource={library}>
         {(jobs) => {
           const ready = jobs.filter(({ status }) => status === 'done');

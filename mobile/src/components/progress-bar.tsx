@@ -1,9 +1,8 @@
 import { StyleSheet, View } from 'react-native';
 
-import { useTheme } from '@/theme';
+import { colors } from '@/theme';
 
 export function ProgressBar({ fraction, label }: { fraction: number; label: string }) {
-  const { colors } = useTheme();
   const percent = Math.round(fraction * 100);
   return (
     <View

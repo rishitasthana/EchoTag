@@ -7,6 +7,7 @@ import { Card } from '@/components/card';
 import { ErrorMessage } from '@/components/error-message';
 import { IconButton } from '@/components/icon-button';
 import { ListRow } from '@/components/list-row';
+import { PageHeader } from '@/components/page-header';
 import { ResourceView } from '@/components/resource-view';
 import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
@@ -45,6 +46,7 @@ export default signedIn(function PlaylistsScreen({ credentials }) {
 
   return (
     <Screen edges={['bottom']}>
+      <PageHeader icon="playlist" eyebrow="Playlists" title="Topic playlists" description="The best moments on one topic, from all your recordings." />
       <Card>
         <Text variant="heading">New playlist</Text>
         <TextField
@@ -67,7 +69,7 @@ export default signedIn(function PlaylistsScreen({ credentials }) {
               onPress={() => open(playlist.playlist_id)}
             >
               <IconButton
-                icon={{ ios: 'trash', android: 'delete' }}
+                icon="delete"
                 label={`Delete ${playlist.title}`}
                 onPress={() => void remove(playlist)}
                 disabled={isBusy}

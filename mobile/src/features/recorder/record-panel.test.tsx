@@ -1,22 +1,20 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Alert, Linking } from 'react-native';
 
-import RecordRoute from '@/app/(tabs)/record';
 import { useUpload, type UploadState } from '@/features/upload/use-upload';
 
+import { RecordPanel } from './record-panel';
 import { useRecorder } from './use-recorder';
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('expo-audio', () => ({ RecordingPresets: { HIGH_QUALITY: {} } }));
-jest.mock('@/features/connection/connection-context', () => ({
-  useConnection: () => ({ credentials: { baseUrl: 'http://pc:8000', apiKey: 'test' } }),
-}));
 jest.mock('@/features/upload/use-upload', () => ({ useUpload: jest.fn() }));
 jest.mock('./use-recorder', () => ({ useRecorder: jest.fn() }));
 jest.mock('@/features/player/use-player', () => ({ usePlayer: () => ({}) }));
 jest.mock('@/features/player/controls', () => ({ Controls: () => null }));
 
 const file = { uri: 'file:///r.m4a', name: 'Recording 2026-12-26 09.05.m4a', size: 1_000 };
+const onActiveChange = jest.fn();
 const upload = { select: jest.fn(), start: jest.fn(), cancel: jest.fn(), reset: jest.fn() };
 const recorder: ReturnType<typeof useRecorder> = {
   phase: 'idle',
@@ -33,7 +31,7 @@ const recorder: ReturnType<typeof useRecorder> = {
 async function show(state: UploadState, changes: Partial<typeof recorder> = {}) {
   jest.mocked(useUpload).mockReturnValue({ ...upload, state } as ReturnType<typeof useUpload>);
   jest.mocked(useRecorder).mockReturnValue({ ...recorder, ...changes });
-  await render(<RecordRoute />);
+  await render(<RecordPanel credentials={{ baseUrl: 'http://pc:8000', apiKey: 'test' }} onActiveChange={onActiveChange} />);
 }
 
 const press = (label: string) => act(async () => fireEvent.press(screen.getByText(label)));
@@ -43,6 +41,7 @@ beforeEach(() => jest.clearAllMocks());
 test('shows the elapsed time with pause and stop while recording', async () => {
   await show({ step: 'idle', error: null }, { phase: 'recording', elapsedSeconds: 65 });
   expect(screen.getByText('1:05')).toBeTruthy();
+  expect(onActiveChange).toHaveBeenLastCalledWith(true);
   await press('Pause');
   await press('Stop');
   expect(recorder.pause).toHaveBeenCalledTimes(1);

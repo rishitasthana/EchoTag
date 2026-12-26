@@ -30,8 +30,7 @@ export function AnalyticsTab({ details, duration, onSeek }: AnalyticsTabProps) {
 
   return (
     <TabScroll>
-      <Card>
-        <Text variant="heading">Who spoke</Text>
+      <Card icon="speakers" title="Who spoke">
         {speakers.length === 0 ? <Text color="textMuted">No speech was found in this recording.</Text> : null}
         {speakers.map((speaker) => (
           <View key={speaker.name} style={styles.group}>
@@ -54,8 +53,7 @@ export function AnalyticsTab({ details, duration, onSeek }: AnalyticsTabProps) {
           </Text>
         ) : null}
       </Card>
-      <Card>
-        <Text variant="heading">Fillers and pauses</Text>
+      <Card icon="pause" title="Fillers and pauses">
         <Text>
           {plural(fillers.length, 'filler')} such as &quot;um&quot; and &quot;uh&quot;, or {fillersPerMinute(fillers.length, duration)} a
           minute.
@@ -65,8 +63,7 @@ export function AnalyticsTab({ details, duration, onSeek }: AnalyticsTabProps) {
         </Text>
       </Card>
       {density?.windows?.length ? (
-        <Card>
-          <Text variant="heading">Where the most is said</Text>
+        <Card icon="analytics" title="Where the most is said">
           <TimeChart
             bars={density.windows.map(({ start, score }) => ({ start, height: score / 100, label: `${Math.round(score)} of 100` }))}
             onSeek={onSeek}
@@ -74,8 +71,7 @@ export function AnalyticsTab({ details, duration, onSeek }: AnalyticsTabProps) {
         </Card>
       ) : null}
       {sentiment?.timeline?.length ? (
-        <Card>
-          <Text variant="heading">Tone</Text>
+        <Card icon="audio" title="Tone">
           <Text variant="small" color="textMuted">
             Taller bars sound more positive.
           </Text>
@@ -99,8 +95,7 @@ export function AnalyticsTab({ details, duration, onSeek }: AnalyticsTabProps) {
         </Card>
       ) : null}
       {words.length > 0 ? (
-        <Card>
-          <Text variant="heading">Most used words</Text>
+        <Card icon="tag" title="Most used words">
           <Text>{words.map(({ word, count }) => `${word} (${count})`).join(', ')}</Text>
         </Card>
       ) : null}

@@ -6,6 +6,7 @@ import { Card } from '@/components/card';
 import { ErrorMessage } from '@/components/error-message';
 import { IconButton } from '@/components/icon-button';
 import { ListRow } from '@/components/list-row';
+import { PageHeader } from '@/components/page-header';
 import { ResourceView } from '@/components/resource-view';
 import { Screen } from '@/components/screen';
 import { SwitchRow } from '@/components/switch-row';
@@ -71,6 +72,7 @@ export default signedIn(function ApiKeysScreen({ credentials }) {
 
   return (
     <Screen edges={['bottom']}>
+      <PageHeader icon="key" eyebrow="API access" title="API keys" description="Give other apps and scripts access to your recordings." />
       {created ? <SecretCard title="Your new API key" secret={created} onDone={() => setCreated(null)} /> : null}
       <Card>
         <Text variant="heading">New key</Text>
@@ -112,7 +114,7 @@ export default signedIn(function ApiKeysScreen({ credentials }) {
                 ].join(' · ')}
               >
                 <IconButton
-                  icon={{ ios: 'trash', android: 'delete' }}
+                  icon="delete"
                   label={`Remove ${key.name}`}
                   onPress={() => void revoke(key)}
                   disabled={isBusy}

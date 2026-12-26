@@ -59,11 +59,11 @@ export function JobMenu({ credentials, job, onClose, onRenamed, onDeleted, onRet
   return (
     <Dialog isOpen title={job.title} onClose={onClose}>
       <ErrorMessage message={error} />
-      <Button label="Rename" onPress={() => setIsRenaming(true)} disabled={isBusy} />
+      <Button icon="edit" label="Rename" onPress={() => setIsRenaming(true)} disabled={isBusy} />
       {job.status === 'failed' && onRetried ? (
-        <Button label="Process again" variant="secondary" onPress={retry} disabled={isBusy} loading={busyKey === 'retry'} />
+        <Button icon="retry" label="Process again" variant="secondary" onPress={retry} disabled={isBusy} loading={busyKey === 'retry'} />
       ) : null}
-      <Button label="Delete" variant="secondary" onPress={remove} disabled={isBusy} loading={busyKey === 'delete'} />
+      <Button icon="delete" label="Delete" variant="danger" onPress={remove} disabled={isBusy} loading={busyKey === 'delete'} />
       <Button label="Cancel" variant="secondary" onPress={onClose} disabled={isBusy} />
     </Dialog>
   );

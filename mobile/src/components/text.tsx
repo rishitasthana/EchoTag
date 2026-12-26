@@ -1,12 +1,16 @@
 import { Text as RNText, type TextProps as RNTextProps, type TextStyle } from 'react-native';
 
-import { fonts, useTheme, type Colors } from '@/theme';
+import { colors, fonts, type Colors } from '@/theme';
 
 const variants = {
-  title: { fontFamily: fonts.title, fontSize: 28, lineHeight: 36, letterSpacing: -0.5 },
-  heading: { fontFamily: fonts.heading, fontSize: 18, lineHeight: 26 },
-  body: { fontFamily: fonts.body, fontSize: 16, lineHeight: 24 },
-  small: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20 },
+  title: { fontFamily: fonts.title, fontSize: 24, lineHeight: 32, letterSpacing: -0.4 },
+  heading: { fontFamily: fonts.heading, fontSize: 17, lineHeight: 24, letterSpacing: -0.2 },
+  body: { fontFamily: fonts.body, fontSize: 15, lineHeight: 23 },
+  small: { fontFamily: fonts.body, fontSize: 13, lineHeight: 19 },
+  /** For badges and other very short text. */
+  label: { fontFamily: fonts.bodyBold, fontSize: 11, lineHeight: 15, letterSpacing: 0.2 },
+  /** For times, counts and the small line above a title. */
+  mono: { fontFamily: fonts.mono, fontSize: 12, lineHeight: 17 },
 } satisfies Record<string, TextStyle>;
 
 interface TextProps extends RNTextProps {
@@ -17,7 +21,6 @@ interface TextProps extends RNTextProps {
 }
 
 export function Text({ variant = 'body', color = 'text', bold = false, style, ...rest }: TextProps) {
-  const { colors } = useTheme();
   const isHeader = variant === 'title' || variant === 'heading';
   return (
     <RNText

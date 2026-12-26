@@ -66,7 +66,7 @@ export function AskTab({ recording, onSeek }: AskTabProps) {
           />
         ) : null}
         <ErrorMessage message={error} />
-        <Button label="Ask" onPress={ask} loading={isBusy} disabled={question.trim() === ''} />
+        <Button icon="search" label="Ask" onPress={ask} loading={isBusy} disabled={question.trim() === ''} />
       </Card>
       {answers.map((answer, index) => (
         <Card key={answers.length - index}>

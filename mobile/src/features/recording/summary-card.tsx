@@ -9,7 +9,7 @@ import { CopyButton } from '@/components/copy-button';
 import { ErrorMessage } from '@/components/error-message';
 import { Text } from '@/components/text';
 import { useResource } from '@/hooks/use-resource';
-import { useTheme } from '@/theme';
+import { colors } from '@/theme';
 
 import type { Recording } from './use-recording';
 
@@ -41,8 +41,7 @@ export function SummaryCard({ recording }: { recording: Recording }) {
   const language = chosen?.language ?? LANGUAGES.find(({ value }) => value === sourceLanguage)?.value ?? 'en';
 
   return (
-    <Card>
-      <Text variant="heading">Summary</Text>
+    <Card icon="summary" title="Summary">
       {isRedacted ? null : (
         <Choices
           label="Summary length"
@@ -84,7 +83,6 @@ interface CustomSummaryProps extends Choice {
 }
 
 function CustomSummary({ credentials: { baseUrl, apiKey }, jobId, length, language, isTranslation }: CustomSummaryProps) {
-  const { colors } = useTheme();
   const load = useCallback(
     (signal: AbortSignal) => getSummary({ baseUrl, apiKey }, jobId, length, language, signal),
     [baseUrl, apiKey, jobId, length, language],

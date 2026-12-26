@@ -14,13 +14,13 @@ export function formatDuration(seconds: number): string {
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
 }
 
+/** "1 clip", "2 clips". */
+export const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+
 /**
  * Reads a backend timestamp. MongoDB returns UTC times without a time zone, and JavaScript would
  * read those as local time, so a missing zone is treated as UTC.
  */
-/** "1 clip", "2 clips". */
-export const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
-
 export function parseServerDate(value: string): Date | null {
   const hasZone = /(Z|[+-]\d{2}:?\d{2})$/i.test(value);
   const date = new Date(hasZone ? value : `${value}Z`);
@@ -29,6 +29,17 @@ export function parseServerDate(value: string): Date | null {
 
 export function formatDate(date: Date): string {
   return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/** "5 minutes ago", and the date once it's more than a week. */
+export function formatAge(date: Date, now = new Date()): string {
+  const minutes = Math.floor((now.getTime() - date.getTime()) / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${plural(minutes, 'minute')} ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${plural(hours, 'hour')} ago`;
+  const days = Math.floor(hours / 24);
+  return days <= 7 ? `${plural(days, 'day')} ago` : formatDate(date);
 }
 
 /** The reverse of formatDuration: "1:15" → 75. Also takes plain seconds. Null if it isn't a time. */

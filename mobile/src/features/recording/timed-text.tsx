@@ -20,7 +20,7 @@ export function TimedText({ start, title, detail, onSeek }: TimedTextProps) {
       onPress={() => onSeek(start)}
       style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]}
     >
-      <Text variant="small" bold color="primary">
+      <Text variant="mono" color="secondary">
         {formatDuration(start)}
       </Text>
       <Text bold={Boolean(detail)}>{title}</Text>

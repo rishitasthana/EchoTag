@@ -20,11 +20,10 @@ export function OptionsCard({ options, onChange }: OptionsCardProps) {
   const [isOpen, setIsOpen] = useState(false);
   const set = (change: Partial<ProcessingOptions>) => onChange({ ...options, ...change });
 
-  if (!isOpen) return <Button label="Processing options" variant="secondary" onPress={() => setIsOpen(true)} />;
+  if (!isOpen) return <Button icon="settings" label="Processing options" variant="secondary" onPress={() => setIsOpen(true)} />;
 
   return (
-    <Card>
-      <Text variant="heading">Processing options</Text>
+    <Card icon="settings" title="Processing options">
       <Text bold>Transcription</Text>
       <Choices label="Transcription" options={MODELS} value={options.model} onChange={(model) => set({ model })} />
       <Text variant="small" color="textMuted">

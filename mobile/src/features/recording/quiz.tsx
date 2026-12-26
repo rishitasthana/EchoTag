@@ -6,7 +6,7 @@ import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Text } from '@/components/text';
 import { plural } from '@/lib/format';
-import { radius, spacing, useTheme } from '@/theme';
+import { radius, spacing, colors } from '@/theme';
 
 import { TimedText } from './timed-text';
 
@@ -16,7 +16,6 @@ interface QuizProps {
 }
 
 export function Quiz({ questions, onSeek }: QuizProps) {
-  const { colors } = useTheme();
   /** The option picked for each question, by its place in the list. */
   const [picked, setPicked] = useState<Record<number, number>>({});
   const answered = Object.keys(picked).length;

@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { VideoView } from 'expo-video';
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -8,9 +8,11 @@ import type { ApiCredentials } from '@/api/client';
 import { mediaSource } from '@/api/jobs';
 import { thumbnailSource } from '@/api/recording';
 import type { Chapter, JobDetails } from '@/api/types';
+import { Badge } from '@/components/badge';
 import { Choices } from '@/components/choices';
 import { IconButton } from '@/components/icon-button';
 import { Text } from '@/components/text';
+import { Waveform } from '@/components/waveform';
 import { JobMenu } from '@/features/library/job-menu';
 import { Chapters } from '@/features/player/chapters';
 import { Controls } from '@/features/player/controls';
@@ -18,24 +20,27 @@ import { findActiveIndex } from '@/features/player/timeline';
 import { usePlayback, usePlayer, type Playback } from '@/features/player/use-player';
 import { useSavedPosition } from '@/features/player/use-saved-position';
 import { useVideoEngine } from '@/features/player/use-video-engine';
-import { spacing, useTheme } from '@/theme';
+import { formatDuration, plural } from '@/lib/format';
+import { spacing, colors } from '@/theme';
 
 import { AnalyticsTab } from './analytics-tab';
 import { AskTab } from './ask-tab';
 import { ChapterDialog } from './chapter-dialog';
 import { ClipDialog } from './clip-dialog';
+import { setLastOpened } from './last-opened';
 import { OverviewTab } from './overview-tab';
 import { ShareTab } from './share-tab';
+import { listSpeakers } from './speakers';
 import { TranscriptTab } from './transcript-tab';
 import { useRecording, type Recording } from './use-recording';
 
 const TABS = [
-  { value: 'overview', label: 'Overview' },
-  { value: 'transcript', label: 'Transcript' },
-  { value: 'chapters', label: 'Chapters' },
-  { value: 'ask', label: 'Ask' },
-  { value: 'analytics', label: 'Analytics' },
-  { value: 'share', label: 'Share' },
+  { value: 'overview', label: 'Overview', icon: 'overview' },
+  { value: 'transcript', label: 'Transcript', icon: 'summary' },
+  { value: 'chapters', label: 'Chapters', icon: 'chapters' },
+  { value: 'ask', label: 'Ask', icon: 'search' },
+  { value: 'analytics', label: 'Analytics', icon: 'analytics' },
+  { value: 'share', label: 'Share', icon: 'share' },
 ] as const;
 export type Tab = (typeof TABS)[number]['value'];
 
@@ -104,15 +109,16 @@ interface RecordingTabsProps {
 function RecordingTabs({ recording, initialView, player, video }: RecordingTabsProps) {
   const { credentials, jobId, title, details, update } = recording;
   const { seekTo, position, duration } = player;
-  const { colors } = useTheme();
   const router = useRouter();
   const [view, setView] = useState(initialView);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [menuChapter, setMenuChapter] = useState<Chapter | null>(null);
   const [clip, setClip] = useState<{ start: number; end: number } | null>(null);
   useSavedPosition(credentials, jobId, player);
+  useEffect(() => setLastOpened({ id: jobId, name: title }), [jobId, title]);
 
   const chapters = useMemo(() => [...details.chapters].sort((a, b) => a.start - b.start), [details.chapters]);
+  const speakerCount = useMemo(() => listSpeakers(details.transcript).length, [details.transcript]);
   const isVideo = details.media_type === 'video';
   const { baseUrl, apiKey } = credentials;
   const thumbnailFor = useCallback(
@@ -126,16 +132,30 @@ function RecordingTabs({ recording, initialView, player, video }: RecordingTabsP
         {video}
         <View style={styles.header}>
           <View style={styles.titleRow}>
-            <Text variant="heading" numberOfLines={2} style={styles.fill}>
-              {title}
-            </Text>
+            {isVideo ? null : (
+              <View style={styles.cover}>
+                <Waveform seed={jobId} status="done" />
+              </View>
+            )}
+            <View style={styles.about}>
+              <View style={styles.badges}>
+                <Badge icon={isVideo ? 'video' : 'audio'} label={isVideo ? 'Video' : 'Audio'} tone="primary" />
+                {details.language ? <Badge label={details.language.toUpperCase()} /> : null}
+              </View>
+              <Text variant="heading" numberOfLines={2}>
+                {title}
+              </Text>
+              <Text variant="mono" color="secondary">
+                {formatDuration(duration)} • {plural(speakerCount, 'speaker')} • {plural(chapters.length, 'chapter')}
+              </Text>
+            </View>
             <IconButton
-              icon={{ ios: 'ellipsis', android: 'more_vert' }}
+              icon="menu"
               label="Recording options"
               onPress={() => setIsMenuOpen(true)}
             />
           </View>
-          <Choices label="Parts of this recording" role="tab" options={TABS} value={view} onChange={setView} />
+          <Choices label="Parts of this recording" role="tab" tone="light" options={TABS} value={view} onChange={setView} />
         </View>
         <View style={styles.fill}>
           {view === 'overview' ? <OverviewTab recording={recording} onSeek={seekTo} /> : null}
@@ -170,7 +190,10 @@ function RecordingTabs({ recording, initialView, player, video }: RecordingTabsP
           job={{ job_id: jobId, title, status: details.status }}
           onClose={() => setIsMenuOpen(false)}
           onRenamed={(renamed) => update({ title: renamed })}
-          onDeleted={() => router.back()}
+          onDeleted={() => {
+            setLastOpened(null);
+            router.back();
+          }}
         />
       ) : null}
       {menuChapter ? (
@@ -192,7 +215,10 @@ function RecordingTabs({ recording, initialView, player, video }: RecordingTabsP
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  header: { paddingHorizontal: spacing.md, paddingBottom: spacing.md, gap: spacing.sm },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  header: { paddingHorizontal: spacing.md, paddingTop: 12, paddingBottom: 12, gap: 12 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  cover: { width: 76, height: 76 },
+  about: { flex: 1, gap: spacing.xs },
+  badges: { flexDirection: 'row', gap: 6 },
   video: { width: '100%', aspectRatio: 16 / 9, backgroundColor: '#000' },
 });

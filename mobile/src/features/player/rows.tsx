@@ -5,7 +5,7 @@ import type { Chapter } from '@/api/types';
 import { IconButton } from '@/components/icon-button';
 import { Text } from '@/components/text';
 import { formatDuration } from '@/lib/format';
-import { radius, spacing, useTheme } from '@/theme';
+import { radius, spacing, colors } from '@/theme';
 
 /** Rows are memoized with simple props, so a change of sentence redraws only the two rows involved. */
 interface RowProps {
@@ -23,7 +23,6 @@ interface LineRowProps extends RowProps {
 }
 
 export const LineRow = memo(function LineRow({ start, text, speaker, index, isActive, onSeek, onEdit }: LineRowProps) {
-  const { colors } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
@@ -32,11 +31,11 @@ export const LineRow = memo(function LineRow({ start, text, speaker, index, isAc
       onPress={() => (onEdit ? onEdit(index) : onSeek(start))}
       style={({ pressed }) => [
         styles.line,
-        { borderColor: isActive ? colors.primary : 'transparent' },
+        { borderColor: isActive ? colors.secondary : 'transparent' },
         (isActive || pressed) && { backgroundColor: colors.surfaceHigh },
       ]}
     >
-      <Text variant="small" color="textMuted" style={styles.time}>
+      <Text variant="mono" color={isActive ? 'secondary' : 'textMuted'} style={styles.time}>
         {formatDuration(start)}
       </Text>
       <View style={styles.fill}>
@@ -73,7 +72,6 @@ interface ChapterRowProps extends RowProps {
 }
 
 export const ChapterRow = memo(function ChapterRow({ start, chapter, thumbnail, isActive, onSeek, onMenu }: ChapterRowProps) {
-  const { colors } = useTheme();
   const { title, summary, entities } = chapter;
   return (
     <View
@@ -91,7 +89,7 @@ export const ChapterRow = memo(function ChapterRow({ start, chapter, thumbnail, 
         style={({ pressed }) => [styles.chapterText, { opacity: pressed ? 0.6 : 1 }]}
       >
         {thumbnail ? <Image source={thumbnail} accessible={false} style={styles.thumbnail} /> : null}
-        <Text variant="small" bold color="primary">
+        <Text variant="mono" color="secondary">
           {formatDuration(start)}
         </Text>
         <Text bold>{title}</Text>
@@ -107,7 +105,7 @@ export const ChapterRow = memo(function ChapterRow({ start, chapter, thumbnail, 
         ) : null}
       </Pressable>
       {onMenu ? (
-        <IconButton icon={{ ios: 'ellipsis', android: 'more_vert' }} label={`Options for ${title}`} onPress={() => onMenu(chapter)} />
+        <IconButton icon="menu" label={`Options for ${title}`} onPress={() => onMenu(chapter)} />
       ) : null}
     </View>
   );
@@ -125,7 +123,7 @@ const styles = StyleSheet.create({
   },
   time: { minWidth: 44, lineHeight: 24, fontVariant: ['tabular-nums'] },
   heading: { minHeight: 48, justifyContent: 'flex-end', paddingTop: spacing.lg, paddingBottom: spacing.sm },
-  chapter: { flexDirection: 'row', borderWidth: 1, borderRadius: radius.lg, marginBottom: spacing.md },
+  chapter: { flexDirection: 'row', borderWidth: 1, borderRadius: radius.lg, marginBottom: 10 },
   chapterText: { flex: 1, padding: spacing.md, gap: spacing.xs },
   thumbnail: { width: '100%', aspectRatio: 16 / 9, borderRadius: radius.md, marginBottom: spacing.xs },
   fill: { flex: 1 },

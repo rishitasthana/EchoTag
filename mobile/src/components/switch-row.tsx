@@ -1,6 +1,6 @@
 import { StyleSheet, Switch, View } from 'react-native';
 
-import { spacing, useTheme } from '@/theme';
+import { colors, radius, spacing } from '@/theme';
 
 import { Text } from './text';
 
@@ -13,7 +13,6 @@ interface SwitchRowProps {
 }
 
 export function SwitchRow({ label, description, value, onChange, disabled }: SwitchRowProps) {
-  const { colors } = useTheme();
   return (
     <View style={styles.row}>
       <View style={styles.text}>
@@ -29,14 +28,25 @@ export function SwitchRow({ label, description, value, onChange, disabled }: Swi
         value={value}
         onValueChange={onChange}
         disabled={disabled}
-        trackColor={{ true: colors.primary, false: colors.outline }}
-        thumbColor={value ? colors.onPrimary : colors.surface}
+        trackColor={{ true: colors.secondary, false: colors.surfaceHighest }}
+        thumbColor={value ? colors.onSecondary : colors.outline}
       />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 48 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: 56,
+    paddingHorizontal: 12,
+    paddingVertical: spacing.sm,
+    backgroundColor: colors.surfaceLow,
+    borderWidth: 1,
+    borderColor: colors.outlineSoft,
+    borderRadius: radius.md,
+  },
   text: { flex: 1 },
 });

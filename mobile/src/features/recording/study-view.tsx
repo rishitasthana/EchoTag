@@ -48,29 +48,25 @@ export function StudyView({ items, onSeek }: StudyProps) {
 function Explanation({ items: { explanation }, onSeek }: StudyProps) {
   return (
     <>
-      <Card>
-        <Text variant="heading">In simple words</Text>
+      <Card icon="study" title="In simple words">
         <Text selectable>{explanation.simple_summary}</Text>
       </Card>
       {explanation.key_takeaways.length > 0 ? (
-        <Card>
-          <Text variant="heading">Key points</Text>
+        <Card icon="check" title="Key points">
           {explanation.key_takeaways.map((point, index) => (
             <Text key={index} selectable>{`• ${point}`}</Text>
           ))}
         </Card>
       ) : null}
       {explanation.concept_cards.length > 0 ? (
-        <Card>
-          <Text variant="heading">Concepts</Text>
+        <Card icon="bolt" title="Concepts">
           {explanation.concept_cards.map((card, index) => (
             <TimedText key={index} start={card.start} title={card.concept} detail={card.simple_explanation} onSeek={onSeek} />
           ))}
         </Card>
       ) : null}
       {explanation.chapter_walkthrough.length > 0 ? (
-        <Card>
-          <Text variant="heading">Chapter by chapter</Text>
+        <Card icon="chapters" title="Chapter by chapter">
           {explanation.chapter_walkthrough.map((step, index) => (
             <TimedText key={index} start={step.start} title={step.title} detail={step.plain_explanation} onSeek={onSeek} />
           ))}

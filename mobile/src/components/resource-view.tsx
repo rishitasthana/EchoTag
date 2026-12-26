@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { ActivityIndicator } from 'react-native';
 
 import type { useResource } from '@/hooks/use-resource';
-import { useTheme } from '@/theme';
+import { colors } from '@/theme';
 
 import { Button } from './button';
 import { ErrorMessage } from './error-message';
@@ -14,7 +14,6 @@ interface ResourceViewProps<T> {
 
 /** Shows loading, an error with a way to try again, or the data. */
 export function ResourceView<T>({ resource: { data, error, isRefreshing, refresh }, children }: ResourceViewProps<T>) {
-  const { colors } = useTheme();
   return (
     <>
       {error ? (

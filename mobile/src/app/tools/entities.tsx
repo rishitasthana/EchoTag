@@ -6,6 +6,7 @@ import { listEntities, listMentions, type Entity } from '@/api/library';
 import { Button } from '@/components/button';
 import { Choices } from '@/components/choices';
 import { ListRow } from '@/components/list-row';
+import { PageHeader } from '@/components/page-header';
 import { ResourceView } from '@/components/resource-view';
 import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
@@ -39,6 +40,7 @@ export default signedIn(function EntitiesScreen({ credentials }) {
   const query = text.trim().toLowerCase();
   return (
     <Screen edges={['bottom']}>
+      <PageHeader icon="entities" eyebrow="Entities" title="People, places and dates" description="Everything mentioned in your recordings." />
       <TextField label="Find a name, place or date" value={text} onChangeText={setText} autoCorrect={false} />
       <Choices label="Kind" options={TYPES} value={type} onChange={setType} />
       <ResourceView resource={entities}>

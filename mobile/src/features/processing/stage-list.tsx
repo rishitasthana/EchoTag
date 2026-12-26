@@ -1,12 +1,11 @@
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/text';
-import { spacing, useTheme } from '@/theme';
+import { spacing, colors } from '@/theme';
 
 import { STAGES, stageIndex } from './job-stages';
 
 export function StageList({ status }: { status: string }) {
-  const { colors } = useTheme();
   const current = stageIndex(status);
 
   return (

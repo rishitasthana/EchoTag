@@ -14,6 +14,7 @@ import { Card } from '@/components/card';
 import { Dialog } from '@/components/dialog';
 import { ErrorMessage } from '@/components/error-message';
 import { ListRow } from '@/components/list-row';
+import { PageHeader } from '@/components/page-header';
 import { ResourceView } from '@/components/resource-view';
 import { Screen } from '@/components/screen';
 import { SwitchRow } from '@/components/switch-row';
@@ -45,7 +46,7 @@ export default signedIn(function WebhooksScreen({ credentials }) {
 
   return (
     <Screen edges={['bottom']}>
-      <Text color="textMuted">EchoTag can send a message to a web address of yours when a recording is ready or fails.</Text>
+      <PageHeader icon="webhook" eyebrow="Webhooks" title="Webhooks" description="EchoTag can send a message to a web address of yours when a recording is ready or fails." />
       {secret ? <SecretCard title="Signing secret" secret={secret} onDone={() => setSecret(null)} /> : null}
       <Card>
         <Text variant="heading">New webhook</Text>

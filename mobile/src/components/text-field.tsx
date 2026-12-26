@@ -1,35 +1,34 @@
 import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
-import { fonts, radius, spacing, useTheme } from '@/theme';
+import { colors, fonts, radius, spacing } from '@/theme';
 
+import { Icon, type IconName } from './icon';
 import { Text } from './text';
 
 interface TextFieldProps extends TextInputProps {
   label: string;
   hint?: string;
+  icon?: IconName;
 }
 
-export function TextField({ label, hint, multiline, style, ...rest }: TextFieldProps) {
-  const { colors, isDark } = useTheme();
+export function TextField({ label, hint, icon, multiline, style, ...rest }: TextFieldProps) {
   return (
     <View style={styles.field}>
-      <Text variant="small" bold>
+      <Text variant="small" bold color="textMuted">
         {label}
       </Text>
-      <TextInput
-        accessibilityLabel={label}
-        accessibilityHint={hint}
-        placeholderTextColor={colors.textMuted}
-        keyboardAppearance={isDark ? 'dark' : 'light'}
-        multiline={multiline}
-        style={[
-          styles.input,
-          multiline && styles.multiline,
-          { color: colors.text, borderColor: colors.outline, backgroundColor: colors.surfaceHigh },
-          style,
-        ]}
-        {...rest}
-      />
+      <View style={styles.box}>
+        {icon ? <Icon name={icon} /> : null}
+        <TextInput
+          accessibilityLabel={label}
+          accessibilityHint={hint}
+          placeholderTextColor={colors.outline}
+          keyboardAppearance="dark"
+          multiline={multiline}
+          style={[styles.input, multiline && styles.multiline, style]}
+          {...rest}
+        />
+      </View>
       {hint ? (
         <Text variant="small" color="textMuted">
           {hint}
@@ -40,14 +39,17 @@ export function TextField({ label, hint, multiline, style, ...rest }: TextFieldP
 }
 
 const styles = StyleSheet.create({
-  field: { gap: spacing.xs },
-  input: {
-    fontFamily: fonts.body,
-    fontSize: 16,
-    minHeight: 52,
+  field: { gap: 6 },
+  box: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: 12,
+    backgroundColor: colors.surfaceLowest,
     borderWidth: 1,
+    borderColor: colors.surfaceHighest,
     borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
   },
-  multiline: { minHeight: 104, paddingVertical: spacing.md, textAlignVertical: 'top' },
+  input: { flex: 1, minHeight: 48, color: colors.text, fontFamily: fonts.body, fontSize: 15 },
+  multiline: { minHeight: 96, paddingVertical: 12, textAlignVertical: 'top' },
 });

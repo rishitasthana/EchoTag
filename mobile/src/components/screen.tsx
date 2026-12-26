@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 
-import { spacing, useTheme } from '@/theme';
+import { spacing, colors } from '@/theme';
 
 interface ScreenProps {
   children: ReactNode;
@@ -11,7 +11,6 @@ interface ScreenProps {
 }
 
 export function Screen({ children, edges }: ScreenProps) {
-  const { colors } = useTheme();
   return (
     <SafeAreaView edges={edges} style={[styles.fill, { backgroundColor: colors.background }]}>
       <ScrollView
@@ -27,5 +26,5 @@ export function Screen({ children, edges }: ScreenProps) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  content: { flexGrow: 1, padding: spacing.lg, gap: spacing.lg },
+  content: { flexGrow: 1, padding: spacing.md, paddingBottom: spacing.xl, gap: spacing.md },
 });

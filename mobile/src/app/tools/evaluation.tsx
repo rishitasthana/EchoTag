@@ -1,6 +1,7 @@
 import { getEvaluation } from '@/api/settings';
 import { Card } from '@/components/card';
 import { ListRow } from '@/components/list-row';
+import { PageHeader } from '@/components/page-header';
 import { ResourceView } from '@/components/resource-view';
 import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
@@ -14,6 +15,7 @@ export default signedIn(function EvaluationScreen({ credentials }) {
   const evaluation = useApi(credentials, getEvaluation);
   return (
     <Screen edges={['bottom']}>
+      <PageHeader icon="analytics" eyebrow="Evaluation" title="Accuracy report" description="How well the server transcribes test recordings." />
       <ResourceView resource={evaluation}>
         {({ results, instructions, command }) => {
           if (!results) {

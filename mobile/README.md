@@ -2,24 +2,24 @@
 
 The EchoTag app for iPhone and Android, built with Expo (React Native) and TypeScript. It talks to the same FastAPI backend as the web app.
 
-- **Library**: your recordings and their status, with filters, rename, delete and continue listening.
-- **Search**: find what was said in any recording and jump to that moment.
-- **Record**: record with pause and resume, listen back, then upload or discard. Live captions show words as they're spoken.
-- **Upload**: several audio or video files at once, or a link, with the same processing options as the web app.
+- **Home**: your recordings and their status, with lens and topic filters, rename, delete and continue listening.
+- **Explore**: find what was said in any recording and jump to that moment, or browse finished recordings by length and topic.
+- **Upload**: several audio or video files at once, the microphone, or a link, with the same processing options as the web app.
+- **Studio**: opens the recording you had open last.
 - **Player**: audio and video, transcript that follows along, chapters, tap to seek, 15-second skips and playback speed.
 - **Each recording**: summaries, action items, study, meeting and podcast lenses, Ask, analytics, editing of the transcript, chapters and speakers, clips, share links and exports.
-- **More**: playlists, people, places and dates, compare, vocabulary, podcast feeds, integrations, API keys, webhooks, web sign-ins and the accuracy report.
+- **Account** (the button at the top right): live captions, playlists, people, places and dates, compare, vocabulary, podcast feeds, integrations, API keys, webhooks, web sign-ins and the accuracy report.
 
-It follows the phone's light or dark mode.
+It has the same dark look as the web app, whatever the phone's own setting.
 
 ## Screenshots
 
-| Library | Record | Processing | Player |
+| Home | Upload | Processing | Studio |
 |---|---|---|---|
 | _Screenshot to add_ | _Screenshot to add_ | _Screenshot to add_ | _Screenshot to add_ |
 
 <!-- Save images in docs/screenshots/mobile/ and replace each cell with, for example:
-     <img src="../docs/screenshots/mobile/library.png" width="200" alt="Library screen" /> -->
+     <img src="../docs/screenshots/mobile/home.png" width="200" alt="Home screen" /> -->
 
 ## How it works
 
@@ -115,7 +115,7 @@ You can also paste an API key from the web app's **Settings > API Keys**.
 1. Record a few seconds, pause, resume and stop. Listen back, then upload.
 2. Open the recording from Library and watch it reach **Ready**.
 3. Play it, tap a sentence, and switch to Chapters.
-4. Switch the phone between light and dark mode.
+4. Switch the phone to light mode. The app stays dark and easy to read.
 
 ## Build an Android APK
 

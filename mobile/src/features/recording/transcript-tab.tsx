@@ -50,18 +50,18 @@ export function TranscriptTab({ recording, chapters, position, onSeek }: Transcr
     <View style={styles.fill}>
       <View style={styles.tools}>
         <IconButton
-          icon={{ ios: 'magnifyingglass', android: 'search' }}
+          icon="search"
           label={panel === 'search' ? 'Close search' : 'Search this transcript'}
           onPress={() => toggle('search')}
         />
         {isRedacted ? null : (
           <>
             <IconButton
-              icon={{ ios: 'pencil', android: 'edit' }}
+              icon="edit"
               label={panel === 'edit' ? 'Stop editing' : 'Edit the transcript'}
               onPress={() => toggle('edit')}
             />
-            <IconButton icon={{ ios: 'person.2', android: 'group' }} label="Name the speakers" onPress={() => setIsNamingSpeakers(true)} />
+            <IconButton icon="speakers" label="Name the speakers" onPress={() => setIsNamingSpeakers(true)} />
           </>
         )}
       </View>

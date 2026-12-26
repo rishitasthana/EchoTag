@@ -12,7 +12,7 @@ import { failureTitle, isFinished, stageIndex, statusLabel } from '@/features/pr
 import { StageList } from '@/features/processing/stage-list';
 import { useJobProgress } from '@/features/processing/use-job-progress';
 import { RecordingView, toTab } from '@/features/recording/recording-view';
-import { useTheme } from '@/theme';
+import { colors } from '@/theme';
 
 export default function JobRoute() {
   const { credentials } = useConnection();
@@ -31,7 +31,6 @@ interface JobScreenProps {
 }
 
 function JobScreen({ credentials, jobId, name, time, view }: JobScreenProps) {
-  const { colors } = useTheme();
   const { job, problem, details, detailsError, isRetrying, retryError, retry, checkNow } = useJobProgress(credentials, jobId);
   const heading = details?.title || name || details?.filename || 'Recording';
 

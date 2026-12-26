@@ -1,24 +1,25 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { Alert, Linking, StyleSheet } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Alert, Linking, StyleSheet, View } from 'react-native';
 
 import type { ApiCredentials } from '@/api/client';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { ErrorMessage } from '@/components/error-message';
-import { Screen } from '@/components/screen';
+import { Icon } from '@/components/icon';
 import { Text } from '@/components/text';
-import { useConnection } from '@/features/connection/connection-context';
 import { Controls } from '@/features/player/controls';
 import { usePlayer } from '@/features/player/use-player';
-import { recordingName } from '@/features/recorder/recording';
-import { useRecorder, type RecorderNotice, type RecorderPhase } from '@/features/recorder/use-recorder';
 import type { AudioFile } from '@/features/upload/audio-file';
 import { DEFAULT_OPTIONS, toServerOptions } from '@/features/upload/options';
 import { OptionsCard } from '@/features/upload/options-card';
 import { UploadStatus } from '@/features/upload/upload-status';
 import { useUpload } from '@/features/upload/use-upload';
 import { formatDuration, formatFileSize } from '@/lib/format';
+import { colors, radius } from '@/theme';
+
+import { recordingName } from './recording';
+import { useRecorder, type RecorderNotice, type RecorderPhase } from './use-recorder';
 
 const PHASE_LABELS: Record<RecorderPhase, string> = {
   idle: 'Ready to record',
@@ -34,18 +35,22 @@ const NOTICES: Record<RecorderNotice, string> = {
   limit: 'Recording stopped because it reached the 2-hour limit.',
 };
 
-export default function RecordRoute() {
-  const { credentials } = useConnection();
-  return credentials ? <RecordScreen credentials={credentials} /> : null;
+interface RecordPanelProps {
+  credentials: ApiCredentials;
+  /** Called with true from the first sound until the recording is uploaded or discarded. */
+  onActiveChange: (isActive: boolean) => void;
 }
 
-function RecordScreen({ credentials }: { credentials: ApiCredentials }) {
+export function RecordPanel({ credentials, onActiveChange }: RecordPanelProps) {
   const { state, select, start, cancel, reset } = useUpload(credentials);
   const recorder = useRecorder((uri) => select(uri, recordingName(new Date())));
   const router = useRouter();
   const [options, setOptions] = useState(DEFAULT_OPTIONS);
   const { phase, notice, denied } = recorder;
   const isCapturing = phase === 'recording' || phase === 'paused';
+  const isActive = phase !== 'idle' || state.step === 'ready' || state.step === 'uploading';
+
+  useEffect(() => onActiveChange(isActive), [isActive, onActiveChange]);
 
   function confirmDiscard() {
     Alert.alert('Discard this recording?', "It hasn't been uploaded, so it can't be recovered.", [
@@ -55,9 +60,7 @@ function RecordScreen({ credentials }: { credentials: ApiCredentials }) {
   }
 
   return (
-    <Screen edges={['top']}>
-      <Text variant="title">Record</Text>
-
+    <>
       {notice && (isCapturing || state.step === 'ready') ? (
         <Card>
           <Text accessibilityLiveRegion="polite">{NOTICES[notice]}</Text>
@@ -81,6 +84,9 @@ function RecordScreen({ credentials }: { credentials: ApiCredentials }) {
           ) : null}
 
           <Card>
+            <View style={[styles.mic, phase === 'recording' && styles.live]}>
+              <Icon name="mic" size={32} color={phase === 'recording' ? colors.error : colors.primary} />
+            </View>
             <Text
               color={phase === 'recording' ? 'error' : 'textMuted'}
               accessibilityLiveRegion="polite"
@@ -101,14 +107,14 @@ function RecordScreen({ credentials }: { credentials: ApiCredentials }) {
             {isCapturing ? (
               <>
                 {phase === 'recording' ? (
-                  <Button label="Pause" variant="secondary" onPress={recorder.pause} />
+                  <Button icon="pause" label="Pause" variant="secondary" onPress={recorder.pause} />
                 ) : (
-                  <Button label="Resume" variant="secondary" onPress={recorder.resume} />
+                  <Button icon="play" label="Resume" variant="secondary" onPress={recorder.resume} />
                 )}
-                <Button label="Stop" onPress={() => void recorder.stop()} />
+                <Button icon="stop" label="Stop" onPress={() => void recorder.stop()} />
               </>
             ) : (
-              <Button label="Start recording" onPress={() => void recorder.start()} loading={phase !== 'idle'} />
+              <Button icon="mic" label="Start recording" onPress={() => void recorder.start()} loading={phase !== 'idle'} />
             )}
           </Card>
 
@@ -133,15 +139,19 @@ function RecordScreen({ credentials }: { credentials: ApiCredentials }) {
               <Preview file={state.file} />
               <OptionsCard options={options} onChange={setOptions} />
               <ErrorMessage message={state.error} />
-              <Button label={state.error ? 'Try again' : 'Upload'} onPress={() => void start(state.file, toServerOptions(options))} />
-              <Button label="Discard" variant="secondary" onPress={confirmDiscard} />
+              <Button
+                icon="upload"
+                label={state.error ? 'Try again' : 'Upload'}
+                onPress={() => void start(state.file, toServerOptions(options))}
+              />
+              <Button icon="delete" label="Discard" variant="danger" onPress={confirmDiscard} />
             </>
           ) : (
             <UploadStatus state={state} onCancel={cancel} onReset={reset} resetLabel="Record another" />
           )}
         </Card>
       )}
-    </Screen>
+    </>
   );
 }
 
@@ -151,6 +161,16 @@ function Preview({ file }: { file: AudioFile }) {
 }
 
 const styles = StyleSheet.create({
+  mic: {
+    alignSelf: 'center',
+    width: 72,
+    height: 72,
+    borderRadius: radius.lg,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  live: { backgroundColor: colors.errorSoft },
   centered: { textAlign: 'center' },
   timer: { fontSize: 48, lineHeight: 60, fontVariant: ['tabular-nums'] },
 });

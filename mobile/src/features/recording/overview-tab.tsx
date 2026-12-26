@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { isMeetingItems, isPodcastItems, isStudyItems } from '@/api/lenses';
 import { generateLens, LENSES, setLens, toLens, type Lens } from '@/api/recording';
 import { isLensOutput } from '@/api/types';
+import { Badge } from '@/components/badge';
 import { Button } from '@/components/button';
 import { Card } from '@/components/card';
 import { Choices } from '@/components/choices';
@@ -13,6 +14,7 @@ import { Text } from '@/components/text';
 import { useAction } from '@/hooks/use-action';
 
 import { ActionItems } from './action-items';
+import { StatTiles } from './stat-tiles';
 import { StudyView } from './study-view';
 import { SummaryCard } from './summary-card';
 import { TimedText } from './timed-text';
@@ -42,15 +44,18 @@ export function OverviewTab({ recording, onSeek }: OverviewTabProps) {
 
   return (
     <TabScroll>
-      <Choices label="Lens" role="tab" options={LENSES} value={lens} onChange={changeLens} />
+      <Choices segmented label="Lens" role="tab" options={LENSES} value={lens} onChange={changeLens} />
       {suggested !== lens && suggested !== 'overview' ? (
-        <Text variant="small" color="textMuted">
-          Suggested for this recording: {LENSES.find(({ value }) => value === suggested)?.label}
-        </Text>
+        <Badge
+          icon="bolt"
+          tone="secondary"
+          label={`Suggested for this recording: ${LENSES.find(({ value }) => value === suggested)?.label}`}
+        />
       ) : null}
       {lens === 'overview' ? (
         <>
           <SummaryCard recording={recording} />
+          <StatTiles details={details} tasks={jobTasks.length} />
           <ActionItems recording={recording} tasks={jobTasks} />
         </>
       ) : (
@@ -89,7 +94,7 @@ function LensContent({ lens, recording, onSeek }: LensContentProps) {
           <Text>
             {output ? 'The chapters changed after this was made, so it may be out of date.' : DESCRIPTIONS[lens]}
           </Text>
-          <Button label={output ? 'Update' : 'Create'} onPress={generate} loading={isBusy} disabled={isRedacted} />
+          <Button icon="bolt" label={output ? 'Update' : 'Create'} onPress={generate} loading={isBusy} disabled={isRedacted} />
           <Text variant="small" color="textMuted">
             {isRedacted ? 'Show personal details again to do this.' : 'This can take a few minutes for a long recording.'}
           </Text>
@@ -115,8 +120,7 @@ function LensItems({ lens, items, recording, onSeek }: LensItemsProps) {
     return (
       <>
         {items.decisions.length > 0 ? (
-          <Card>
-            <Text variant="heading">Decisions</Text>
+          <Card icon="check" title="Decisions">
             {items.decisions.map(({ id, start, decision }) => (
               <TimedText key={id} start={start} title={decision} onSeek={onSeek} />
             ))}
@@ -124,15 +128,13 @@ function LensItems({ lens, items, recording, onSeek }: LensItemsProps) {
         ) : null}
         <ActionItems recording={recording} tasks={items.action_items} />
         {items.follow_ups.length > 0 ? (
-          <Card>
-            <Text variant="heading">Follow-ups</Text>
+          <Card icon="next" title="Follow-ups">
             {items.follow_ups.map(({ id, start, topic, details }) => (
               <TimedText key={id} start={start} title={topic} detail={details} onSeek={onSeek} />
             ))}
           </Card>
         ) : null}
-        <Card>
-          <Text variant="heading">Minutes</Text>
+        <Card icon="summary" title="Minutes">
           <Text selectable>{items.meeting_minutes}</Text>
           <CopyButton label="Copy minutes" text={items.meeting_minutes} />
         </Card>
@@ -143,19 +145,16 @@ function LensItems({ lens, items, recording, onSeek }: LensItemsProps) {
   if (lens === 'podcast' && isPodcastItems(items)) {
     return (
       <>
-        <Card>
-          <Text variant="heading">Show notes</Text>
+        <Card icon="podcast" title="Show notes">
           <Text selectable>{items.show_notes}</Text>
           <CopyButton label="Copy show notes" text={items.show_notes} />
         </Card>
-        <Card>
-          <Text variant="heading">Chapter list</Text>
+        <Card icon="chapters" title="Chapter list">
           <Text selectable>{items.chapter_list_text}</Text>
           <CopyButton label="Copy chapter list" text={items.chapter_list_text} />
         </Card>
         {items.quotable_moments.length > 0 ? (
-          <Card>
-            <Text variant="heading">Quotes</Text>
+          <Card icon="audio" title="Quotes">
             {items.quotable_moments.map(({ id, timestamp, quote, speaker }) => (
               <TimedText key={id} start={timestamp} title={`“${quote}”`} detail={speaker} onSeek={onSeek} />
             ))}

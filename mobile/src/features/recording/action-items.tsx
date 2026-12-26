@@ -1,11 +1,12 @@
-import { StyleSheet } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { setActionItemDone } from '@/api/recording';
 import { Card } from '@/components/card';
 import { ErrorMessage } from '@/components/error-message';
-import { SwitchRow } from '@/components/switch-row';
+import { Icon } from '@/components/icon';
 import { Text } from '@/components/text';
 import { useAction } from '@/hooks/use-action';
+import { colors, radius } from '@/theme';
 
 import type { Recording } from './use-recording';
 
@@ -26,14 +27,13 @@ export function ActionItems({ recording, tasks }: { recording: Recording; tasks:
   if (tasks.length === 0) return null;
 
   return (
-    <Card>
-      <Text variant="heading">Action items</Text>
+    <Card icon="checklist" title="Action items">
       <ErrorMessage message={error} />
       {tasks.map((task, index) => {
         const isDone = details.action_items[index]?.completed ?? task.completed ?? false;
         const about = [task.owner, task.due_date && `due ${task.due_date}`].filter(Boolean).join(', ');
         return (
-          <SwitchRow
+          <CheckRow
             key={index}
             label={task.task}
             description={about || undefined}
@@ -48,11 +48,55 @@ export function ActionItems({ recording, tasks }: { recording: Recording; tasks:
           />
         );
       })}
-      <Text variant="small" color="textMuted" style={styles.note}>
-        Switch an item on when it&apos;s done.
-      </Text>
     </Card>
   );
 }
 
-const styles = StyleSheet.create({ note: { textAlign: 'right' } });
+interface CheckRowProps {
+  label: string;
+  description?: string;
+  value: boolean;
+  disabled: boolean;
+  onChange: (value: boolean) => void;
+}
+
+function CheckRow({ label, description, value, disabled, onChange }: CheckRowProps) {
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityLabel={[label, description].filter(Boolean).join(', ')}
+      accessibilityState={{ checked: value, disabled }}
+      disabled={disabled}
+      onPress={() => onChange(!value)}
+      style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]}
+    >
+      <Icon name={value ? 'done' : 'todo'} size={24} color={value ? colors.secondary : colors.outline} />
+      <View style={styles.text}>
+        <Text color={value ? 'textMuted' : 'text'} style={value && styles.done}>
+          {label}
+        </Text>
+        {description ? (
+          <Text variant="mono" color="primary">
+            {description}
+          </Text>
+        ) : null}
+      </View>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    backgroundColor: colors.surfaceLow,
+    borderWidth: 1,
+    borderColor: colors.outlineSoft,
+    borderRadius: radius.md,
+  },
+  text: { flex: 1, gap: 2 },
+  done: { textDecorationLine: 'line-through' },
+});

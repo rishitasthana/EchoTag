@@ -9,7 +9,10 @@ export const LENGTHS = [
   { value: 'long', label: 'Over 45 min', min: 2700, max: Infinity },
 ] as const;
 
-export const LENS_FILTERS = [{ value: 'any', label: 'Any lens' }, ...LENSES] as const;
+export const LENS_FILTERS = [{ value: 'any', label: 'All', icon: 'lens' }, ...LENSES] as const;
+
+/** The choice for no topic. Not a possible topic, because topics are trimmed. */
+const ALL_TOPICS = ' ';
 
 export interface LibraryFilter {
   lens: Lens | 'any';
@@ -20,9 +23,7 @@ export interface LibraryFilter {
 
 export const NO_FILTER: LibraryFilter = { lens: 'any', length: 'any', topic: null };
 
-export function countActive({ lens, length, topic }: LibraryFilter): number {
-  return Number(lens !== 'any') + Number(length !== 'any') + Number(topic !== null);
-}
+export const isFiltering = ({ lens, length, topic }: LibraryFilter) => lens !== 'any' || length !== 'any' || topic !== null;
 
 function topicsOf(job: JobSummary): string[] {
   return [job.category, ...job.tags].flatMap((topic) => (topic?.trim() ? [topic.trim()] : []));
@@ -44,6 +45,29 @@ export function filterJobs(jobs: readonly JobSummary[], { lens, length, topic }:
       (topic === null || topicsOf(job).some((own) => own.toLowerCase() === topic.toLowerCase())),
   );
 }
+
+/** The lens pills, with how many recordings each one has. Leaves out lenses nothing uses. */
+export function lensOptions(jobs: readonly JobSummary[]) {
+  return LENS_FILTERS.map((option) => ({
+    ...option,
+    count: filterJobs(jobs, { ...NO_FILTER, lens: option.value }).length,
+  })).filter(({ value, count }) => value === 'any' || count > 0);
+}
+
+/** The topic pills, with how many recordings each one has. */
+export function topicOptions(jobs: readonly JobSummary[]) {
+  return [
+    { value: ALL_TOPICS, label: 'All topics', count: jobs.length },
+    ...listTopics(jobs).map((topic) => ({
+      value: topic,
+      label: topic,
+      count: filterJobs(jobs, { ...NO_FILTER, topic }).length,
+    })),
+  ];
+}
+
+export const topicToOption = (topic: string | null) => topic ?? ALL_TOPICS;
+export const optionToTopic = (value: string) => (value === ALL_TOPICS ? null : value);
 
 /** Recordings the user started listening to and hasn't finished. Uses the same limits as the web app. */
 export function listUnfinished(jobs: readonly JobSummary[]): JobSummary[] {

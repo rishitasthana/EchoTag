@@ -7,6 +7,7 @@ export function CopyButton({ label = 'Copy', text }: { label?: string; text: str
   const [copied, setCopied] = useState<string | null>(null);
   return (
     <Button
+      icon={copied === text ? 'check' : 'copy'}
       label={copied === text ? 'Copied' : label}
       variant="secondary"
       onPress={() => {

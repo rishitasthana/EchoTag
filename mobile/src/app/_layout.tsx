@@ -1,15 +1,29 @@
+import { JetBrainsMono_500Medium } from '@expo-google-fonts/jetbrains-mono/500Medium';
 import { Manrope_400Regular } from '@expo-google-fonts/manrope/400Regular';
 import { Manrope_700Bold } from '@expo-google-fonts/manrope/700Bold';
 import { PlusJakartaSans_700Bold } from '@expo-google-fonts/plus-jakarta-sans/700Bold';
 import { PlusJakartaSans_800ExtraBold } from '@expo-google-fonts/plus-jakarta-sans/800ExtraBold';
 import { useFonts } from 'expo-font';
-import { Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
 import { ConnectionProvider, useConnection } from '@/features/connection/connection-context';
-import { fonts, navigationTheme, useTheme } from '@/theme';
+import { colors, fonts } from '@/theme';
+
+/** Colors for the native headers, which don't use our own components. */
+const navigationTheme: typeof DarkTheme = {
+  ...DarkTheme,
+  colors: {
+    ...DarkTheme.colors,
+    primary: colors.primary,
+    background: colors.background,
+    card: colors.surfaceLowest,
+    text: colors.text,
+    border: colors.outlineSoft,
+  },
+};
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -23,8 +37,8 @@ export default function RootLayout() {
 
 function RootNavigator() {
   const { isLoading, credentials } = useConnection();
-  const { colors, isDark } = useTheme();
   const [fontsLoaded, fontError] = useFonts({
+    JetBrainsMono_500Medium,
     Manrope_400Regular,
     Manrope_700Bold,
     PlusJakartaSans_700Bold,
@@ -40,34 +54,36 @@ function RootNavigator() {
   if (!isReady) return null;
 
   return (
-    // Native headers and tab bars take their light or dark look from this theme, not from the system setting.
-    <ThemeProvider value={navigationTheme(isDark)}>
-      <StatusBar style={isDark ? 'light' : 'dark'} />
+    // Native headers take their look from this theme, not from the system setting.
+    <ThemeProvider value={navigationTheme}>
+      <StatusBar style="light" />
       <Stack
         screenOptions={{
           contentStyle: { backgroundColor: colors.background },
           headerBackTitle: 'Back',
-          headerStyle: { backgroundColor: colors.background },
+          headerStyle: { backgroundColor: colors.surfaceLowest },
           headerTintColor: colors.text,
-          headerTitleStyle: { fontFamily: fonts.heading },
+          headerTitleStyle: { fontFamily: fonts.heading, fontSize: 17 },
           headerShadowVisible: false,
         }}
       >
         <Stack.Protected guard={credentials !== null}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen name="job/[id]" options={{ title: 'Recording' }} />
-          <Stack.Screen name="tools/live" options={{ title: 'Live captions' }} />
-          <Stack.Screen name="tools/playlists" options={{ title: 'Playlists' }} />
-          <Stack.Screen name="tools/playlists/[id]" options={{ title: 'Playlist' }} />
-          <Stack.Screen name="tools/entities" options={{ title: 'People, places and dates' }} />
-          <Stack.Screen name="tools/compare" options={{ title: 'Compare' }} />
-          <Stack.Screen name="tools/vocabulary" options={{ title: 'Vocabulary' }} />
-          <Stack.Screen name="tools/feeds" options={{ title: 'Podcast feeds' }} />
-          <Stack.Screen name="tools/integrations" options={{ title: 'Integrations' }} />
-          <Stack.Screen name="tools/api-keys" options={{ title: 'API keys' }} />
-          <Stack.Screen name="tools/webhooks" options={{ title: 'Webhooks' }} />
-          <Stack.Screen name="tools/sessions" options={{ title: 'Web sign-ins' }} />
-          <Stack.Screen name="tools/evaluation" options={{ title: 'Accuracy report' }} />
+          <Stack.Screen name="account" options={{ title: 'Account' }} />
+          <Stack.Screen name="job/[id]" options={{ title: 'Studio' }} />
+          {/* Each of these has its own title at the top of the page. */}
+          <Stack.Screen name="tools/live" options={{ title: 'Tools' }} />
+          <Stack.Screen name="tools/playlists" options={{ title: 'Tools' }} />
+          <Stack.Screen name="tools/playlists/[id]" options={{ title: 'Tools' }} />
+          <Stack.Screen name="tools/entities" options={{ title: 'Tools' }} />
+          <Stack.Screen name="tools/compare" options={{ title: 'Tools' }} />
+          <Stack.Screen name="tools/vocabulary" options={{ title: 'Tools' }} />
+          <Stack.Screen name="tools/feeds" options={{ title: 'Settings' }} />
+          <Stack.Screen name="tools/integrations" options={{ title: 'Settings' }} />
+          <Stack.Screen name="tools/api-keys" options={{ title: 'Settings' }} />
+          <Stack.Screen name="tools/webhooks" options={{ title: 'Settings' }} />
+          <Stack.Screen name="tools/sessions" options={{ title: 'Settings' }} />
+          <Stack.Screen name="tools/evaluation" options={{ title: 'Settings' }} />
         </Stack.Protected>
         <Stack.Protected guard={credentials === null}>
           <Stack.Screen name="connect" options={{ headerShown: false }} />

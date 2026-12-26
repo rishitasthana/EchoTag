@@ -69,10 +69,9 @@ export function ShareTab({ recording, position, onClip }: ShareTabProps) {
     <TabScroll>
       <PrivacyCard recording={recording} />
       <LinkCard recording={recording} position={position} />
-      <Card>
-        <Text variant="heading">Clip</Text>
+      <Card icon="clip" title="Clip">
         <Text color="textMuted">Cut out a part of the recording, up to 10 minutes long.</Text>
-        <Button label="Make a clip" onPress={onClip} />
+        <Button icon="clip" label="Make a clip" onPress={onClip} />
       </Card>
       <ExportCards recording={recording} />
       <SendCard recording={recording} />
@@ -118,8 +117,7 @@ function LinkCard({ recording, position }: { recording: Recording; position: num
   }
 
   return (
-    <Card>
-      <Text variant="heading">Link</Text>
+    <Card icon="link" title="Link">
       <Text color="textMuted">
         {token
           ? 'Sharing is on. Anyone with the link can listen and read, but not change anything.'
@@ -128,6 +126,7 @@ function LinkCard({ recording, position }: { recording: Recording; position: num
       <ErrorMessage message={error} />
       {!token ? (
         <Button
+          icon="link"
           label="Create a link"
           onPress={() => void run(async () => update({ share_token: await shareJob(credentials, jobId) }))}
           loading={isBusy}
@@ -160,7 +159,7 @@ function LinkButtons({ webUrl, token, position, redact }: LinkButtonsProps) {
   const link = shareLink(webUrl, token, { redact });
   return (
     <>
-      <Button label="Send link" onPress={() => void Share.share({ message: link }).catch(() => {})} />
+      <Button icon="share" label="Send link" onPress={() => void Share.share({ message: link }).catch(() => {})} />
       <CopyButton label="Copy link" text={link} />
       {position >= 1 ? (
         <CopyButton label="Copy link to this moment" text={shareLink(webUrl, token, { time: position, redact })} />
@@ -174,8 +173,7 @@ function ExportCards({ recording: { credentials, jobId, title, isRedacted } }: {
   /** Shows an error in the group it belongs to, next to the button that was pressed. */
   const [lastPath, setLastPath] = useState<string | null>(null);
   return EXPORTS.map(({ group, files }) => (
-    <Card key={group}>
-      <Text variant="heading">{group}</Text>
+    <Card key={group} icon="download" title={group}>
       {files.some(({ path }) => path === lastPath) ? <ErrorMessage message={error} /> : null}
       {files.map(({ path, extension, label }) => (
         <Button
@@ -208,9 +206,8 @@ function SendCard({ recording: { credentials, jobId, isRedacted } }: { recording
   }
 
   return (
-    <Card>
-      <Text variant="heading">Send to another app</Text>
-      <Text color="textMuted">Set these up first in More, under Integrations.</Text>
+    <Card icon="share" title="Send to another app">
+      <Text color="textMuted">Set these up first in your account, under Integrations.</Text>
       {isRedacted ? (
         <Text variant="small" color="textMuted">
           This always sends the full version, so it&apos;s off while personal details are hidden.

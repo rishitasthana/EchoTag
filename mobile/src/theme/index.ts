@@ -1,39 +1,34 @@
-import { DarkTheme, DefaultTheme } from 'expo-router';
-import { useColorScheme } from 'react-native';
-
-/** Dark values come from frontend/tailwind.config.js. The web app has no light theme, so light is derived. */
-const dark = {
+/** From frontend/tailwind.config.js. Like the web app, the app is always dark. */
+export const colors = {
   background: '#131313',
+  /** Behind the header, the bottom bar and text fields. */
+  surfaceLowest: '#0e0e0e',
+  /** Boxes inside a card. */
+  surfaceLow: '#1c1b1b',
   surface: '#201f1f',
   surfaceHigh: '#2a2a2a',
+  surfaceHighest: '#353534',
   text: '#e5e2e1',
   textMuted: '#cdc3d6',
   outline: '#968d9f',
-  outlineSoft: '#4b4453',
+  /** Lines around cards. The web app draws them just as faintly. */
+  outlineSoft: 'rgba(75, 68, 83, 0.45)',
   primary: '#d6baff',
   onPrimary: '#430089',
+  primaryStrong: '#ab73ff',
+  primarySoft: 'rgba(214, 186, 255, 0.14)',
   secondary: '#53e076',
+  onSecondary: '#003914',
+  secondarySoft: 'rgba(83, 224, 118, 0.14)',
+  tertiary: '#68d3ff',
   error: '#ffb4ab',
+  errorSoft: 'rgba(255, 84, 73, 0.16)',
+  errorSurface: '#201114',
 };
-
-export type Colors = typeof dark;
-
-const light: Colors = {
-  background: '#fbf8fd',
-  surface: '#ffffff',
-  surfaceHigh: '#f1ebf6',
-  text: '#1c1b1f',
-  textMuted: '#5b5266',
-  outline: '#7b7287',
-  outlineSoft: '#d5cbdd',
-  primary: '#763bca',
-  onPrimary: '#ffffff',
-  secondary: '#0a7a36',
-  error: '#ba1a1a',
-};
+export type Colors = typeof colors;
 
 export const spacing = { xs: 4, sm: 8, md: 16, lg: 24, xl: 32 };
-export const radius = { md: 12, lg: 16 };
+export const radius = { sm: 6, md: 8, lg: 12, xl: 16, full: 999 };
 
 /** The web app's fonts. Each weight is its own font file, so use these instead of `fontWeight`. */
 export const fonts = {
@@ -41,26 +36,5 @@ export const fonts = {
   bodyBold: 'Manrope_700Bold',
   heading: 'PlusJakartaSans_700Bold',
   title: 'PlusJakartaSans_800ExtraBold',
+  mono: 'JetBrainsMono_500Medium',
 };
-
-export function useTheme() {
-  const isDark = useColorScheme() !== 'light';
-  return { isDark, colors: isDark ? dark : light };
-}
-
-/** Colors for the native headers and tab bars, which don't read `useTheme`. */
-export function navigationTheme(isDark: boolean): typeof DefaultTheme {
-  const base = isDark ? DarkTheme : DefaultTheme;
-  const colors = isDark ? dark : light;
-  return {
-    ...base,
-    colors: {
-      ...base.colors,
-      primary: colors.primary,
-      background: colors.background,
-      card: colors.surface,
-      text: colors.text,
-      border: colors.outlineSoft,
-    },
-  };
-}
