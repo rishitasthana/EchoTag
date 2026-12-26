@@ -1,11 +1,16 @@
 import { useRouter } from 'expo-router';
+import { useRef } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { listJobs } from '@/api/jobs';
 import { Icon, type IconName } from '@/components/icon';
 import { Text } from '@/components/text';
+import { useConnection } from '@/features/connection/connection-context';
 import { getLastOpened } from '@/features/recording/last-opened';
 import { colors, radius } from '@/theme';
+
+import { pickStudioRecording } from './studio-recording';
 
 interface BottomBarProps {
   /** The open tab's route. */
@@ -13,15 +18,29 @@ interface BottomBarProps {
   onNavigate: (route: string) => void;
 }
 
-/** The web app's bottom bar. Studio isn't a tab: it opens the recording you had open last, as on the web. */
+/** The web app's bottom bar. Studio isn't a tab: it opens a recording, as on the web. */
 export function BottomBar({ current, onNavigate }: BottomBarProps) {
   const router = useRouter();
   const { bottom } = useSafeAreaInsets();
 
-  function openStudio() {
+  const { credentials } = useConnection();
+  const isOpening = useRef(false);
+
+  async function openStudio() {
+    if (!credentials || isOpening.current) return;
+    isOpening.current = true;
     const last = getLastOpened();
-    if (last) router.push({ pathname: '/job/[id]', params: { ...last } });
-    else onNavigate('explore');
+    try {
+      const job = pickStudioRecording(await listJobs(credentials), last?.id);
+      if (job) router.push({ pathname: '/job/[id]', params: { id: job.job_id, name: job.title || job.filename } });
+      else onNavigate('upload');
+    } catch {
+      // The recording screen and Explore both explain a connection problem and offer another try.
+      if (last) router.push({ pathname: '/job/[id]', params: { ...last } });
+      else onNavigate('explore');
+    } finally {
+      isOpening.current = false;
+    }
   }
 
   return (
