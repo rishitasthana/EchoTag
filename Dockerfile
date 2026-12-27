@@ -15,7 +15,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # ── Stage 2: Python runtime ──────────────────────────────────
-FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34 AS runtime
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS runtime
 
 ENV HF_HOME=/opt/hf_cache \
     NLTK_DATA=/opt/nltk_data \
