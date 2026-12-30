@@ -12,15 +12,6 @@ The EchoTag app for iPhone and Android, built with Expo (React Native) and TypeS
 
 It has the same dark look as the web app, whatever the phone's own setting.
 
-## Screenshots
-
-| Home | Upload | Processing | Studio |
-|---|---|---|---|
-| _Screenshot to add_ | _Screenshot to add_ | _Screenshot to add_ | _Screenshot to add_ |
-
-<!-- Save images in docs/screenshots/mobile/ and replace each cell with, for example:
-     <img src="../docs/screenshots/mobile/home.png" width="200" alt="Home screen" /> -->
-
 ## How it works
 
 ```mermaid

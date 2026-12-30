@@ -15,7 +15,7 @@
 
 It has a website, an app for iPhone and Android, and an API. The speech recognition, search and summaries run on your own computer, on an ordinary processor, without a paid service.
 
-**Contents:** [Why](#why-echotag) · [Screenshots](#screenshots) · [Features](#features) · [Architecture](#architecture) · [What happens to a recording](#what-happens-to-a-recording) · [How the key parts work](#how-the-key-parts-work) · [Results](#measured-results) · [Testing](#testing-and-ci) · [Setup](#getting-started) · [Limitations](#known-limitations)
+**Contents:** [Why](#why-echotag) · [Features](#features) · [Architecture](#architecture) · [What happens to a recording](#what-happens-to-a-recording) · [How the key parts work](#how-the-key-parts-work) · [Results](#measured-results) · [Testing](#testing-and-ci) · [Setup](#getting-started) · [Limitations](#known-limitations)
 
 ---
 
@@ -28,20 +28,6 @@ EchoTag is built around three ideas:
 1. **Structure comes from the content.** Chapters start where the topic changes, not every ten minutes.
 2. **Every answer can be checked.** Chapters, notes, quotes and answers all lead back to a moment you can play.
 3. **It works without the cloud.** After the models are downloaded, recordings are processed on your own machine. A Gemini or OpenAI key is an optional upgrade for the written parts. With a key set, transcript text is sent to that provider.
-
----
-
-## Screenshots
-
-<!-- TO ADD: save images in docs/screenshots/ and replace each cell with, for example:
-     <img src="docs/screenshots/player.png" width="400" alt="Player with chapters" />
-     For the demo video, drag an .mp4 into the README editor on GitHub and paste the link it gives you. -->
-
-**Demo video:** _to add_
-
-| Player and chapters | Ask your library | Monitoring | Mobile app |
-|---|---|---|---|
-| _Screenshot to add_ | _Screenshot to add_ | _Screenshot to add_ | _Screenshot to add_ |
 
 ---
 
